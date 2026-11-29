@@ -48,6 +48,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn payables_is_named_and_selected_as_the_portal_requires() {
+        // docs/api.md, *traps*: without both, every reader fails with
+        // "failed to get payables".
+        assert!(PAYABLES.starts_with("query payables("));
+        assert!(PAYABLES.contains("paymentPlan {"), "the portal requires paymentPlan");
+    }
+
+    #[test]
     fn every_reader_query_is_a_read_flywire_sends() {
         for (operation, document) in ALL {
             crate::client::check_document(document).unwrap_or_else(|e| panic!("{operation}: {e}"));

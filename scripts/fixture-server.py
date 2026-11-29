@@ -21,8 +21,8 @@ source found"}`, as the portal answers it.
 
 For the error paths, `--answer KEY=FILE` answers KEY (`<operationName>` or
 `<operationName>.<id>`) with another fixture (`signedOut.json`,
-`error.json`, `noAnswer.json`) ahead of its own, and `--status KEY=CODE` with that HTTP
-status and an empty JSON body. `GET /` answers 200, so a script can wait for the server.
+`error.json`, `noAnswer.json`, `noGuarantor.json`) ahead of its own, and
+`--status KEY=CODE` with that HTTP status and an empty JSON body. `GET /` answers 200, so a script can wait for the server.
 
 `scripts/dogfood.sh` (`make dogfood`) runs every command and error path this
 way.

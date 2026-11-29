@@ -499,6 +499,60 @@ fn no_guarantor_keys_the_patient_on_the_account() {
     assert!(text.contains(&id), "the stream names the patient");
 }
 
+/// The patient id with `payables` answered by `edit` applied to the
+/// fixture's accounts.
+fn patient_id_with(name: &str, edit: impl Fn(&mut Vec<Value>)) -> String {
+    let mut v: Value = serde_json::from_str(&fixture("payables.json")).unwrap();
+    edit(v["data"]["payables"]["payables"].as_array_mut().unwrap());
+    let mut routes = fixture_routes();
+    routes.insert("POST graphql payables".into(), (200, JSON, v.to_string()));
+    let server = serve(routes, None);
+    let env = env(&server, name);
+    patient_id(&Site::open(&env, &adult1()).unwrap())
+}
+
+#[test]
+fn the_patient_key_is_the_smallest_guarantor_else_the_smallest_account_number() {
+    let set = |list: &mut Vec<Value>, i: usize, guarantor: Value, number: &str| {
+        list[i]["guarantor"] = json!({ "externalId": guarantor });
+        list[i]["accountNumber"] = number.into();
+    };
+    // Two guarantors: the smaller keys it, in either order, and an account
+    // naming none changes nothing.
+    let only_a = patient_id_with("key-a", |l| {
+        set(l, 0, "GUAR-0000001".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let both = patient_id_with("key-ab", |l| {
+        set(l, 0, "GUAR-0000002".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let mixed = patient_id_with("key-mixed", |l| {
+        set(l, 0, Value::Null, "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let only_b = patient_id_with("key-b", |l| {
+        set(l, 0, "GUAR-0000002".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000002".into(), "ACCT-0000002");
+    });
+    assert_eq!(both, only_a);
+    assert_eq!(mixed, only_a);
+    assert_ne!(only_b, only_a);
+
+    // No guarantor: the smallest account number, in either order.
+    let none = |n0: &'static str, n1: &'static str| {
+        move |l: &mut Vec<Value>| {
+            set(l, 0, Value::Null, n0);
+            set(l, 1, Value::Null, n1);
+        }
+    };
+    let first = patient_id_with("num-12", none("ACCT-0000001", "ACCT-0000002"));
+    assert_eq!(patient_id_with("num-21", none("ACCT-0000002", "ACCT-0000001")), first);
+    assert_eq!(patient_id_with("num-13", none("ACCT-0000001", "ACCT-0000003")), first);
+    assert_ne!(patient_id_with("num-32", none("ACCT-0000003", "ACCT-0000002")), first);
+    assert_ne!(first, only_a);
+}
+
 #[test]
 fn no_accounts_is_no_patient_id() {
     let none = r#"{"data":{"payables":{"payables":[]}}}"#.to_string();

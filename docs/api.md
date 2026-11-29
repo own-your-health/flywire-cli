@@ -166,17 +166,6 @@ is written as the portal sent it, with a `.bin` name and a warning on
 `documents download`; `records export` skips that statement
 (`verify_failed`) rather than write a Binary it cannot type.
 
-### Open problem: `payables` with a captured session
-
-With a session `auth login` captured, `payableStandingAmount` answers, but
-`payables` answers HTTP 200 with `data.payables` null and one error,
-`failed to get payables`. That holds for the app's own document, its
-headers (`source`, `requestId`, `X-Request-ID`, `Origin`, `Referer`) and
-`filterClosedBills` true, false or absent. The app's own `payables`,
-sent right after its `login`, answered without errors. Every reader
-starts with `payables`, so they all fail with exit 5 until this is
-understood.
-
 ### Not yet observed
 
 Each of these is the reading of the JavaScript alone, to check against the

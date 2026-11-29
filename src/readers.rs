@@ -6,10 +6,13 @@
 //! One sign-in is one patient at one provider: the portal's guest sign-in
 //! takes the patient's account number and date of birth. The organization's
 //! id is the provider. The patient's is the provider with a hash of the
-//! profile and the portal's id for the accounts' guarantor, so it holds
+//! profile and the smallest guarantor id the accounts name, so it holds
 //! while accounts come and go and across sign-ins to the profile, and a
 //! profile reused for another person's accounts gets another id rather than
-//! merging two people's records. The guarantor's id itself never shows.
+//! merging two people's records. When the accounts name no guarantor, the
+//! smallest account number keys it instead, and the id changes when that
+//! account drops out or a smaller one appears. The id is a stable key, not
+//! a secret: a hash of a short number can be reversed by trying numbers.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -115,7 +118,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// provider, the profile and the smallest guarantor id the accounts name;
 /// when they name none (the portal answers `guarantor: null` for some
 /// sign-ins), the smallest account number, which the sign-in itself is
-/// made with. Neither is ever printed.
+/// made with. Neither is printed as such, but the id is no secret (see the
+/// module doc).
 pub fn patient_book(site: &Site) -> Result<Book, CliError> {
     let mut book = book(site)?;
     if book.accounts.is_empty() {

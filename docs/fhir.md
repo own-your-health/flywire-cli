@@ -17,8 +17,12 @@ out and across sign-ins to the profile. It changes if the portal gives the
 guarantor another id, or for another profile: a profile reused for
 another person's accounts gets a new id rather than merging two people's
 records. When the accounts name no guarantor, the smallest account number
-keys it instead. A sign-in with no accounts is exit 4 before the stream
-starts. `--patient` and `--org` must
+keys it instead: then the id changes when that account drops out or an
+account with a smaller number appears, and when the portal starts or stops
+naming a guarantor. The id is a stable key, not a secret: a hash of a short
+number can be reversed by trying numbers, and `accounts list` prints the
+account numbers anyway. A sign-in with no accounts is exit 4 before the
+stream starts. `--patient` and `--org` must
 be those ids (`patients list` shows them), or the export is exit 4 before
 it starts.
 
