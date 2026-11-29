@@ -24,8 +24,7 @@ unset FLYWIRE_PROFILE FLYWIRE_BASE_URL
 P=${DOGFOOD_PORT:-8951}  # the fixtures
 Q=$((P + 1))             # signed out on payables, a GraphQL error on one bill
 R=$((P + 2))             # HTTP 500 on payables
-G=$((P + 3))             # the guarantor query refused
-H=$((P + 4))             # HTTP 503 on the guarantor query
+G=$((P + 3))             # payables naming no guarantor
 N=$((P + 5))             # payables answered without the list
 B=$((P + 6))             # one bill answered without the bill
 DOWN=$((P + 8))          # nothing listens
@@ -34,21 +33,20 @@ SERVER=(python3 -I "$HERE/fixture-server.py")
 "${SERVER[@]}" "$Q" --answer getSingleBill.BILL-0000001=error.json --answer previousPayments=signedOut.json \
     2>"$T/server-$Q.log" & S2=$!
 "${SERVER[@]}" "$R" --status payables=500 2>"$T/server-$R.log" & S3=$!
-"${SERVER[@]}" "$G" --answer payableGuarantors=error.json 2>"$T/server-$G.log" & S4=$!
-"${SERVER[@]}" "$H" --status payableGuarantors=503 2>"$T/server-$H.log" & S5=$!
+"${SERVER[@]}" "$G" --answer payables=noGuarantor.json 2>"$T/server-$G.log" & S4=$!
 "${SERVER[@]}" "$N" --answer payables=noAnswer.json 2>"$T/server-$N.log" & S6=$!
 "${SERVER[@]}" "$B" --answer getSingleBill.BILL-0000001=noAnswer.json 2>"$T/server-$B.log" & S7=$!
 
 cleanup() {
     exec 2>/dev/null  # no job notice for the servers killed
     "$FW" auth reset --force >/dev/null
-    kill "$S1" "$S2" "$S3" "$S4" "$S5" "$S6" "$S7" 2>/dev/null
+    kill "$S1" "$S2" "$S3" "$S4" "$S6" "$S7" 2>/dev/null
     wait 2>/dev/null
     rm -rf "$T"
 }
 trap cleanup EXIT
 
-for port in "$P" "$Q" "$R" "$G" "$H" "$N" "$B"; do
+for port in "$P" "$Q" "$R" "$G" "$N" "$B"; do
     up=
     for _ in $(seq 50); do
         curl -s -o /dev/null "http://127.0.0.1:$port/" && { up=1; break; }
@@ -177,13 +175,12 @@ value "a bill skipped, then signed out: trailer" "False upstream 3" "d['complete
 code "HTTP 500" 5 at "$R" "$FW" accounts list "${S[@]}"
 code "HTTP 500 before the stream" 5 at "$R" "$FW" records export "${S[@]}" --ndjson
 check "HTTP 500 before the stream: nothing on stdout" "0" "$(wc -c <"$T/out" | tr -d ' ')"
-code "guarantor refused: patients list" 5 at "$G" "$FW" patients list "${S[@]}"
-check "guarantor refused: said so" "1" "$(grep -c 'named no guarantor' "$T/err")"
-code "guarantor refused: records export" 5 at "$G" "$FW" records export "${S[@]}" --ndjson
-check "guarantor refused: nothing on stdout" "0" "$(wc -c <"$T/out" | tr -d ' ')"
-value "guarantor refused: bills list still reads" "6" "len(d['items'])" at "$G" "$FW" bills list "${S[@]}" --json
-code "guarantor query HTTP 503" 5 at "$H" "$FW" patients list "${S[@]}"
-check "guarantor query HTTP 503: names the status" "1" "$(grep -c 'HTTP 503' "$T/err")"
+value "no guarantor: patients list" "1" "len(d['items'])" at "$G" "$FW" patients list "${S[@]}" --json
+NOG=$(at "$G" "$FW" patients list "${S[@]}" --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["id"])')
+WITH=$(at "$P" "$FW" patients list "${S[@]}" --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["id"])')
+check "no guarantor: another key than the guarantor's" "1" "$([ -n "$NOG" ] && [ "$NOG" != "$WITH" ] && echo 1)"
+check "no guarantor: the same id each run" "$NOG" "$(at "$G" "$FW" patients list "${S[@]}" --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["id"])')"
+value "no guarantor: records export completes" "True" "d['complete']" at "$G" "$FW" records export "${S[@]}" --ndjson
 code "accounts answered without the list" 5 at "$N" "$FW" accounts list "${S[@]}"
 code "accounts without the list: export" 5 at "$N" "$FW" records export "${S[@]}" --ndjson
 check "accounts without the list: nothing on stdout" "0" "$(wc -c <"$T/out" | tr -d ' ')"

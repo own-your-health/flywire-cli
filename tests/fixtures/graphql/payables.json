@@ -42,7 +42,11 @@
           "payee": {
             "companyName": "Example Clinic LLC",
             "companyDisplayName": "Example Clinic"
-          }
+          },
+          "guarantor": {
+            "externalId": "GUAR-0000001"
+          },
+          "paymentPlan": null
         },
         {
           "id": "PAY-0000002",
@@ -84,7 +88,11 @@
           "payee": {
             "companyName": "Example Clinic LLC",
             "companyDisplayName": "Example Clinic"
-          }
+          },
+          "guarantor": {
+            "externalId": "GUAR-0000001"
+          },
+          "paymentPlan": null
         }
       ]
     }

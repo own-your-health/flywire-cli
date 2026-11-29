@@ -98,14 +98,14 @@ The documents are the app's own, trimmed to these fields
 
 | Command | Queries | Fields used |
 |---|---|---|
-| `patients list` | `payables(filterClosedBills: false)`, then `payables` again as operation `payableGuarantors` | `payee.companyDisplayName` or `companyName` (the organization's name), then each account's `guarantor.externalId` (hashed with the provider and the profile into the patient id, never printed). Only `patients list` and `records export` send `payableGuarantors`, so a portal that refuses the field fails those two (exit 5) and no other reader |
+| `patients list` | `payables(filterClosedBills: false)` | `payee.companyDisplayName` or `companyName` (the organization's name), and the smallest `guarantor.externalId` the accounts name, else the smallest account number, hashed with the provider and the profile into the patient id, never printed |
 | `accounts list` | `payables(filterClosedBills: false)` | `id`, `accountNumber` (else `accountId`), `standingAmount`, `payee`, and each bill's `amountDue` and `aPendingInsurance` |
 | `bills list [--open] [--since] [--until] [--account]` | `payables(filterClosedBills: false)` | each bill's `id`, `displayName`, `admissionDate`, `amountDue`, `aPendingInsurance`, `status`, `claimNo`, `rawVisitType` |
 | `bills show <ID>` | `payables`, then `bill(id)` (`getSingleBill`) | the bill's row, then `visitNumber`, `aTotalBilled`, `insuranceAmount`, `aTotalInsuranceAdjustments`, `aPatientPayments`, `aTotalPatientAdjustments`, `aPendingInsurance`, `aInsuranceResp`, `planCoverages { payer priority insuranceName insurancePlan }`, `charges { amount date description cptCode { code translation } revenueCode { code translation } }` |
 | `payments list` | `payables`, then `previousPayments(payableIds: [<id>])` per account | `amount`, `date`, `status`, `paymentMethod { paymentType paymentSubType description }` |
 | `documents list` | `payables`, then `pastStatementsInfo(payableIds: [<id>], accountNumber)` per account | `id`, `createdAt`, `balanceSnapshot`, `statementUniqueId`, `paperUploadedAt` |
 | `documents download <ID>\|--all -o <DIR>` | as `documents list`, then `pastStatementsContent(id)` per statement | `imageFormat`, `preview` |
-| `records export --ndjson` | all of the above: `payableGuarantors`, `getSingleBill` per bill, then payments, statements and each statement's file | as above |
+| `records export --ndjson` | all of the above: `payables`, `getSingleBill` per bill, then payments, statements and each statement's file | as above |
 
 How the answers are read (`src/reads.rs`):
 
@@ -166,17 +166,6 @@ is written as the portal sent it, with a `.bin` name and a warning on
 `documents download`; `records export` skips that statement
 (`verify_failed`) rather than write a Binary it cannot type.
 
-### Open problem: `payables` with a captured session
-
-With a session `auth login` captured, `payableStandingAmount` answers, but
-`payables` answers HTTP 200 with `data.payables` null and one error,
-`failed to get payables`. That holds for the app's own document, its
-headers (`source`, `requestId`, `X-Request-ID`, `Origin`, `Referer`) and
-`filterClosedBills` true, false or absent. The app's own `payables`,
-sent right after its `login`, answered without errors. Every reader
-starts with `payables`, so they all fail with exit 5 until this is
-understood.
-
 ### Not yet observed
 
 Each of these is the reading of the JavaScript alone, to check against the
@@ -194,9 +183,8 @@ first signed-in answers:
 - whether amounts ever arrive as fractional numbers or strings;
 - the values of `imageFormat` and the encoding of `preview`;
 - whether a visitor is refused `payableStandingAmount` (the session check);
-- whether a guest sign-in is answered `guarantor.externalId` or refused it
-  (a GraphQL error: exit 5 for `patients list` and `records export`),
-  whether it stays the same across sign-ins, and whether `payables` lists
+- whether `guarantor.externalId`, when a sign-in is answered one, stays the
+  same across sign-ins, and whether `payables` lists
   one patient's accounts only (a guarantor responsible for two patients at
   a provider would put both under one patient id).
 
@@ -243,6 +231,13 @@ Whoever runs it decides whether that is a use the terms allow.
 - A `/graphql` request without `source: patient-client` is answered HTTP 400
   `"no source found"`, which looks like a signed-out session; it is the
   missing header.
+- `payables` is answered `"failed to get payables"` (a GraphQL error, no
+  data) unless the operation is named `payables` and the selection holds
+  `paymentPlan`; the same fields under another operation name, or without
+  `paymentPlan`, fail. `paymentPlan { id }` is enough, and no reader uses
+  it. `payableStandingAmount` has neither condition.
+- A guest sign-in may be answered `guarantor: { externalId: null }`, so the
+  patient id falls back to the account number.
 
 - The "Verify Email Address" email links to
   `/providers/<provider id>/subscriptions/go_paperless?activation_token=...`:

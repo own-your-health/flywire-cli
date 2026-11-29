@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The readers now work against the live portal. It answered every
+  `payables` query "failed to get payables" (exit 5 on every reader but
+  `auth`), because it requires the operation name `payables` and a
+  `paymentPlan` selection. The guarantor is now read in the same query, so
+  the `payableGuarantors` query is gone. When the accounts name no
+  guarantor, the patient id is keyed on the smallest account number instead
+  of exit 5.
 - A payment is settled only on positive evidence. One with no status, a
   status this reader does not know, a charge-back however it is spelled, or
   a date after today was `settled: true` and exported as paid; it is now
@@ -55,9 +62,10 @@
   download <ID>|--all -o <DIR>` (documents/v1). They send the portal app's
   own queries (`payables` with closed bills, `getSingleBill`,
   `previousPayments`, `pastStatementsInfo`, `pastStatementsContent`),
-  trimmed to the fields read. `patients list` and `records export` also
-  read the accounts' guarantor id, by its own query, for a patient id that
-  holds while accounts come and go. An amount that is not whole cents is exit 5
+  trimmed to the fields read. `patients list` and `records export` key
+  the patient id on the accounts' guarantor id, which holds while accounts
+  come and go, or on the smallest account number when no guarantor is
+  named. An amount that is not whole cents is exit 5
   naming the field.
 - `records export --ndjson` (records-stream/v1, `method: portal`): the
   Organization, the Patient, the Accounts, an Invoice per bill with its

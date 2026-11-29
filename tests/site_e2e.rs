@@ -433,11 +433,11 @@ fn patients_list_is_the_one_patient_the_sign_in_is() {
     // Stable: the same sign-in is the same patient.
     assert_eq!(readers::patients(&site).unwrap()["items"][0]["id"], id);
     let ops = operations(&server);
-    assert_eq!(ops[0], ("payables".into(), json!({"filterClosedBills": false})));
-    assert_eq!(
-        ops[1],
-        ("payableGuarantors".into(), json!({"filterClosedBills": false}))
-    );
+    // One query per read: the guarantor comes with the accounts.
+    assert_eq!(ops.len(), 2);
+    assert!(ops
+        .iter()
+        .all(|o| *o == ("payables".into(), json!({"filterClosedBills": false}))));
 }
 
 fn patient_id(site: &Site) -> String {
@@ -455,17 +455,14 @@ fn the_patient_id_holds_while_accounts_come_and_go() {
 
     // A new account whose id sorts first, and the first one gone.
     let mut routes = fixture_routes();
-    for (op, file) in [
-        ("payables", "payables.json"),
-        ("payableGuarantors", "payableGuarantors.json"),
-    ] {
-        let mut v: Value = serde_json::from_str(&fixture(file)).unwrap();
+    {
+        let mut v: Value = serde_json::from_str(&fixture("payables.json")).unwrap();
         let list = v["data"]["payables"]["payables"].as_array_mut().unwrap();
         let mut added = list[1].clone();
         added["id"] = "PAY-0000000".into();
         list.remove(0);
         list.push(added);
-        routes.insert(format!("POST graphql {op}"), (200, JSON, v.to_string()));
+        routes.insert("POST graphql payables".into(), (200, JSON, v.to_string()));
     }
     let changed = serve(routes, None);
     let env2 = self::env(&changed, "patient-id-changed");
@@ -481,56 +478,96 @@ fn the_patient_id_holds_while_accounts_come_and_go() {
 }
 
 #[test]
-fn no_guarantor_or_no_accounts_is_no_patient_id() {
-    let guarantors = fixture("payableGuarantors.json");
-    let none = r#"{"data":{"payables":{"payables":[]}}}"#.to_string();
-    let cases = [
-        // No guarantor named, the guarantor query refused, no accounts.
-        ("payableGuarantors", guarantors.replace("\"GUAR-0000001\"", "null"), 5),
-        ("payableGuarantors", fixture("error.json"), 5),
-        ("payables", none, 4),
-    ];
-    for (op, answer, code) in cases {
-        let mut routes = fixture_routes();
-        routes.insert(format!("POST graphql {op}"), (200, JSON, answer));
-        let server = serve(routes, None);
-        let env = env(&server, "no-patient");
-        let site = Site::open(&env, &adult1()).unwrap();
-        assert_eq!(readers::patients(&site).err().unwrap().exit_code(), code);
-        let mut out = Vec::new();
-        let e = readers::export(&site, &server.base, &mut out, None, None, None)
-            .err()
-            .unwrap();
-        assert_eq!(e.exit_code(), code, "{e}");
-        assert!(out.is_empty());
-        // The other readers need no patient id, and never ask for it.
-        readers::accounts_list(&site).unwrap();
-        readers::bills_list(&site, None, false, &RangeArgs::default()).unwrap();
-        if op == "payableGuarantors" {
-            let e = readers::patients(&site).err().unwrap();
-            assert!(e.to_string().contains("named no guarantor"), "{e}");
-        }
-    }
-    // A portal that fails the query is its own error, which says to retry.
-    let mut routes = fixture_routes();
-    routes.insert(
-        "POST graphql payableGuarantors".into(),
-        (503, "text/html", "<p>unavailable</p>".into()),
-    );
-    let server = serve(routes, None);
-    let failing = env(&server, "guarantor-503");
-    let site = Site::open(&failing, &adult1()).unwrap();
-    let e = readers::patients(&site).err().unwrap();
-    assert_eq!(e.exit_code(), 5);
-    assert!(e.to_string().contains("HTTP 503"), "{e}");
-    assert!(!e.to_string().contains("guarantor"), "{e}");
+fn no_guarantor_keys_the_patient_on_the_account() {
     let server = serve(fixture_routes(), None);
-    let env = env(&server, "no-guarantor-read");
+    let first = env(&server, "with-guarantor");
+    let with = patient_id(&Site::open(&first, &adult1()).unwrap());
+
+    // The portal answers `guarantor: null` for some sign-ins.
+    let mut routes = fixture_routes();
+    routes.insert("POST graphql payables".into(), (200, JSON, fixture("noGuarantor.json")));
+    let server = serve(routes, None);
+    let env = env(&server, "no-guarantor");
     let site = Site::open(&env, &adult1()).unwrap();
-    readers::accounts_list(&site).unwrap();
-    readers::payments_list(&site, None, &RangeArgs::default()).unwrap();
-    readers::documents(&site, None, &RangeArgs::default()).unwrap();
-    assert!(!operations(&server).iter().any(|(op, _)| op == "payableGuarantors"));
+    let id = patient_id(&site);
+    assert!(id.starts_with("patient-exampleclinic-"), "{id}");
+    assert_ne!(id, with, "the account number is another key than the guarantor");
+    assert_eq!(patient_id(&site), id, "the same sign-in is the same patient");
+    let mut out = Vec::new();
+    readers::export(&site, &server.base, &mut out, None, None, None).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains(&id), "the stream names the patient");
+}
+
+/// The patient id with `payables` answered by `edit` applied to the
+/// fixture's accounts.
+fn patient_id_with(name: &str, edit: impl Fn(&mut Vec<Value>)) -> String {
+    let mut v: Value = serde_json::from_str(&fixture("payables.json")).unwrap();
+    edit(v["data"]["payables"]["payables"].as_array_mut().unwrap());
+    let mut routes = fixture_routes();
+    routes.insert("POST graphql payables".into(), (200, JSON, v.to_string()));
+    let server = serve(routes, None);
+    let env = env(&server, name);
+    patient_id(&Site::open(&env, &adult1()).unwrap())
+}
+
+#[test]
+fn the_patient_key_is_the_smallest_guarantor_else_the_smallest_account_number() {
+    let set = |list: &mut Vec<Value>, i: usize, guarantor: Value, number: &str| {
+        list[i]["guarantor"] = json!({ "externalId": guarantor });
+        list[i]["accountNumber"] = number.into();
+    };
+    // Two guarantors: the smaller keys it, in either order, and an account
+    // naming none changes nothing.
+    let only_a = patient_id_with("key-a", |l| {
+        set(l, 0, "GUAR-0000001".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let both = patient_id_with("key-ab", |l| {
+        set(l, 0, "GUAR-0000002".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let mixed = patient_id_with("key-mixed", |l| {
+        set(l, 0, Value::Null, "ACCT-0000001");
+        set(l, 1, "GUAR-0000001".into(), "ACCT-0000002");
+    });
+    let only_b = patient_id_with("key-b", |l| {
+        set(l, 0, "GUAR-0000002".into(), "ACCT-0000001");
+        set(l, 1, "GUAR-0000002".into(), "ACCT-0000002");
+    });
+    assert_eq!(both, only_a);
+    assert_eq!(mixed, only_a);
+    assert_ne!(only_b, only_a);
+
+    // No guarantor: the smallest account number, in either order.
+    let none = |n0: &'static str, n1: &'static str| {
+        move |l: &mut Vec<Value>| {
+            set(l, 0, Value::Null, n0);
+            set(l, 1, Value::Null, n1);
+        }
+    };
+    let first = patient_id_with("num-12", none("ACCT-0000001", "ACCT-0000002"));
+    assert_eq!(patient_id_with("num-21", none("ACCT-0000002", "ACCT-0000001")), first);
+    assert_eq!(patient_id_with("num-13", none("ACCT-0000001", "ACCT-0000003")), first);
+    assert_ne!(patient_id_with("num-32", none("ACCT-0000003", "ACCT-0000002")), first);
+    assert_ne!(first, only_a);
+}
+
+#[test]
+fn no_accounts_is_no_patient_id() {
+    let none = r#"{"data":{"payables":{"payables":[]}}}"#.to_string();
+    let mut routes = fixture_routes();
+    routes.insert("POST graphql payables".into(), (200, JSON, none));
+    let server = serve(routes, None);
+    let env = env(&server, "no-patient");
+    let site = Site::open(&env, &adult1()).unwrap();
+    assert_eq!(readers::patients(&site).err().unwrap().exit_code(), 4);
+    let mut out = Vec::new();
+    let e = readers::export(&site, &server.base, &mut out, None, None, None)
+        .err()
+        .unwrap();
+    assert_eq!(e.exit_code(), 4, "{e}");
+    assert!(out.is_empty());
 }
 
 #[test]
