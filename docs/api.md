@@ -4,7 +4,7 @@ Flywire (Flywire Healthcare Corporation) runs the patient billing portals
 that many US hospitals and health systems send their statements and emails
 from. It bought Simplee in 2020, and the portals are still Simplee's
 platform: one per provider at `https://<provider>.simpleepay.com`. Emails
-come from `email@hc.flywire.com` under the provider's name, with links to
+come from an `hc.flywire.com` address under the provider's name, with links to
 the provider's portal.
 
 Flywire publishes no patient API and no developer program for the portals.

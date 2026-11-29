@@ -6,7 +6,7 @@ provider whose portal it reads.
 `flywire` is a read-only command line for a patient's own medical bills on
 a Flywire patient portal, the billing site many US hospitals and health
 systems send their statements from (`https://<provider>.simpleepay.com`,
-emails from `email@hc.flywire.com`). It signs in as you, reads what the
+emails from an `hc.flywire.com` address). It signs in as you, reads what the
 portal shows you, and prints it or writes it as FHIR R4 for a personal
 medical-records store (`records-stream/v1`, the `health-records/v1` profile
 of [medical-common](https://github.com/own-your-health/medical-common), read by
