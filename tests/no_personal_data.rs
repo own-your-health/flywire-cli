@@ -214,13 +214,13 @@ fn the_scanner_flags_real_shapes_and_passes_dummies() {
     // A free-mail address, assembled so this file carries none.
     let mail = format!("mail someone@{}.com", "gmail");
     for real in [
-        "call (772) 404-1234",
+        "call (212) 404-1234",
         "call 888-555-0200",
         "account 9234567812",
         "account ID 1234-Z9234567812",
         "lives at 1234 NW Oak St, Somewhere",
         "statement 7342918",
-        "call 772-404-1234 at 2025-08-02 12:00:00",
+        "call 212-404-1234 at 2025-08-02 12:00:00",
         "the status was 200, then 1234 Oak St",
         "sha 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb account 9234567812",
         "bad1234567",
