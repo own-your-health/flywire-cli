@@ -789,19 +789,19 @@ mod tests {
             (b.is_open(), b.is_unsaid())
         };
         for status in [json!(null), json!("open"), json!("closed"), json!("example")] {
-            assert_eq!(of(json!(26046), status.clone()), (true, false), "{status}");
+            assert_eq!(of(json!(4500), status.clone()), (true, false), "{status}");
             assert_eq!(of(json!(0), status.clone()), (false, false), "{status}");
-            assert_eq!(of(json!(-4335), status.clone()), (false, false), "{status}");
+            assert_eq!(of(json!(-1500), status.clone()), (false, false), "{status}");
             assert_eq!(of(json!(null), status.clone()), (false, true), "{status}");
         }
         for status in ["voided", "VOID", "Cancelled", "canceled"] {
-            for due in [json!(26046), json!(0), json!(null)] {
+            for due in [json!(4500), json!(0), json!(null)] {
                 assert_eq!(of(due, json!(status)), (false, false), "{status}");
             }
         }
         // A status that only mentions it leaves the bill owed.
         for status in ["cancellation requested", "void pending", "not voided", "avoided"] {
-            assert_eq!(of(json!(26046), json!(status)), (true, false), "{status}");
+            assert_eq!(of(json!(4500), json!(status)), (true, false), "{status}");
             assert_eq!(of(json!(null), json!(status)), (false, true), "{status}");
         }
     }
