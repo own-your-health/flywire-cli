@@ -40,18 +40,14 @@ fn digits_run(s: &str, min: usize) -> Vec<String> {
 }
 
 /// A digit run is a dummy when it is all one digit, zeros then one digit
-/// (`00000001`), or a 555 phone number: `555…`, or any area code with the
-/// 555-0100 to 555-0199 lines reserved for fiction.
+/// (`00000001`), or a phone number on the 555-0100 to 555-0199 lines
+/// reserved for fiction, with any area code.
 fn is_dummy_number(n: &str) -> bool {
     let first = n.chars().next().unwrap();
     let head = &n[..n.len() - 1];
     let local = n.strip_prefix('1').filter(|r| r.len() == 10).unwrap_or(n);
     let fictional = local.len() == 10 && &local[3..8] == "55501";
-    n.chars().all(|c| c == first)
-        || head.chars().all(|c| c == '0')
-        || n.starts_with("555")
-        || n.starts_with("1555")
-        || fictional
+    n.chars().all(|c| c == first) || head.chars().all(|c| c == '0') || fictional
 }
 
 /// Vendors' own sending domains, named in docs/api.md.
