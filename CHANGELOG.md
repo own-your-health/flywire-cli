@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - The readers now work against the live portal. It answered every
   `payables` query "failed to get payables" (exit 5 on every reader but
