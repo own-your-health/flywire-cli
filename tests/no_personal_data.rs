@@ -217,9 +217,15 @@ fn the_scanner_flags_real_shapes_and_passes_dummies() {
     let paren = format!("call ({}) {local}", "202");
     let dashed = format!("call {}-{local} at 2025-08-02 12:00:00", "202");
     let toll_free = format!("call {}-{}-{}", "888", "555", "0200");
+    // A 555 area code outside the fictional lines is not a dummy, with or
+    // without the country code.
+    let area_555 = format!("call {}-{local}", "555");
+    let area_1555 = format!("call 1-{}-{local}", "555");
     for real in [
         &paren,
         &toll_free,
+        &area_555,
+        &area_1555,
         "account 9234567812",
         "account ID 1234-Z9234567812",
         "lives at 1234 NW Oak St, Somewhere",
