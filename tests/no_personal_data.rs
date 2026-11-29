@@ -213,14 +213,22 @@ fn no_tracked_file_is_a_raw_capture() {
 fn the_scanner_flags_real_shapes_and_passes_dummies() {
     // A free-mail address, assembled so this file carries none.
     let mail = format!("mail someone@{}.com", "gmail");
+    // Real-shaped phone numbers outside the 555-0100 to 555-0199 lines
+    // reserved for fiction, which the scanner must flag. Any such number may
+    // be someone's, so each is assembled here from parts too short to scan,
+    // and this file carries none whole.
+    let local = format!("{}-{}", "404", "1234");
+    let paren = format!("call ({}) {local}", "202");
+    let dashed = format!("call {}-{local} at 2025-08-02 12:00:00", "202");
+    let toll_free = format!("call {}-{}-{}", "888", "555", "0200");
     for real in [
-        "call (212) 404-1234",
-        "call 888-555-0200",
+        &paren,
+        &toll_free,
         "account 9234567812",
         "account ID 1234-Z9234567812",
         "lives at 1234 NW Oak St, Somewhere",
         "statement 7342918",
-        "call 212-404-1234 at 2025-08-02 12:00:00",
+        &dashed,
         "the status was 200, then 1234 Oak St",
         "sha 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb account 9234567812",
         "bad1234567",
@@ -229,7 +237,7 @@ fn the_scanner_flags_real_shapes_and_passes_dummies() {
         assert!(!scan_line(real).is_empty(), "missed: {real}");
     }
     for dummy in [
-        "call (555) 010-0001",
+        "call (202) 555-0142",
         "customer service 888-555-0100",
         "ACCT-0000001",
         "alex@example.com",
