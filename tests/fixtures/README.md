@@ -4,7 +4,11 @@ Everything here is synthetic. No file is a capture of a real portal's
 answer: each is shaped from the Flywire portal app's JavaScript (the
 queries' fields and nesting, `docs/api.md`), with dummy values in them
 (`exampleclinic`, `ACCT-0000001`, `BILL-0000001`, invented amounts and
-days).
+days). The odd-cent amounts, second-precision timestamps, mixed time
+zones, card brands and statement dates are invented on purpose, so the
+tests exercise the parsing of each form; the second account's bills,
+payments and statements were written by an agent given only `docs/api.md`
+and no real answer.
 
 `graphql/` holds the answers to the readers' GraphQL queries, one file per
 operation: `<operationName>.json`, or `<operationName>.<id>.json` for the
