@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- A payment's status code is read: the portal answers the app's codes
+  (`0` paid, `1` scheduled, `2` cancelled), which 0.1.0 counted as
+  unconfirmed, so `records export` skipped every paid payment as
+  `not_settled`.
+
 ## 0.1.0
 
 - The readers now work against the live portal. It answered every

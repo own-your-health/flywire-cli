@@ -178,8 +178,7 @@ first signed-in answers:
   written as the provider's: identifier type `claim`, not `insurer-claim`);
 - the formats of `admissionDate`, a charge's `date`, a payment's `date` and
   `createdAt`;
-- the raw values of a payment's `status` (the app's labels are Paid,
-  Scheduled and Cancelled);
+- whether a payment's `status` ever arrives as a word rather than a code;
 - whether amounts ever arrive as fractional numbers or strings;
 - the values of `imageFormat` and the encoding of `preview`;
 - whether a visitor is refused `payableStandingAmount` (the session check);
@@ -231,6 +230,10 @@ Whoever runs it decides whether that is a use the terms allow.
 - A `/graphql` request without `source: patient-client` is answered HTTP 400
   `"no source found"`, which looks like a signed-out session; it is the
   missing header.
+- A payment's `status` is a code, not a word: the app's payment history
+  names them `{paid: 0, scheduled: 1, cancelled: 2}` (*bundle*), as a
+  string or a number. flywire reads 0 as settled, 1 as scheduled and 2 as
+  failed; any other code is unconfirmed.
 - `payables` is answered `"failed to get payables"` (a GraphQL error, no
   data) unless the operation is named `payables` and the selection holds
   `paymentPlan`; the same fields under another operation name, or without

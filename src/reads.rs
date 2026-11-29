@@ -199,6 +199,14 @@ impl PortalPayment {
             "successful",
         ];
         let status = self.status.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+        // The portal answers the app's status codes; the app names them
+        // `{paid: 0, scheduled: 1, cancelled: 2}` (docs/api.md).
+        let status = match status.as_str() {
+            "0" => "paid".to_string(),
+            "1" => "scheduled".to_string(),
+            "2" => "cancelled".to_string(),
+            _ => status,
+        };
         let joined = squeezed(&status);
         let holds = |words: &[&str]| words.iter().any(|w| joined.contains(w));
         if holds(FAILED) {
@@ -916,5 +924,23 @@ mod tests {
         assert_eq!(p(past, None).settlement(today), Unconfirmed);
         assert_eq!(p(None, None).settlement(today), Unconfirmed);
         assert_eq!(p(future, None).settlement(today), Scheduled);
+        // The app's status codes, `{paid: 0, scheduled: 1, cancelled: 2}`.
+        for (code, want) in [("0", Settled), ("1", Scheduled), ("2", Failed), (" 0 ", Settled)] {
+            assert_eq!(p(past, Some(code)).settlement(today), want, "code {code}");
+        }
+        assert_eq!(p(future, Some("0")).settlement(today), Scheduled);
+        for code in ["3", "00", "-1", "10"] {
+            assert_eq!(p(past, Some(code)).settlement(today), Unconfirmed, "code {code}");
+        }
+    }
+
+    #[test]
+    fn a_numeric_status_code_is_read() {
+        let data = json!({"previousPayments": [
+            {"amount": 1000, "date": "2026-01-05", "status": 0},
+            {"amount": 1000, "date": "2026-01-05", "status": "2"}]});
+        let list = payments(&data, "ACCT-0000001").unwrap();
+        let states: Vec<_> = list.iter().map(|p| p.settlement("2026-02-01")).collect();
+        assert_eq!(states, [Settlement::Settled, Settlement::Failed]);
     }
 }
