@@ -1,7 +1,7 @@
 [package]
 name = "flywire-cli"
 description = "Unofficial read-only CLI for a patient's medical bills on Flywire patient portals (simpleepay.com): accounts, visits, payments and statements (health-records/v1)."
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.85"
 license = "AGPL-3.0-only"

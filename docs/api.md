@@ -134,8 +134,10 @@ How the answers are read (`src/reads.rs`):
   each (`unreadable`) instead of writing an Invoice without a total. The
   account's own `owes` is `standingAmount` either way.
 - A payment is settled only on positive evidence
-  (`PortalPayment::settlement`). The states are decided in this order, from
-  its `status` in any case:
+  (`PortalPayment::settlement`). The status codes `0`, `1` and `2` are
+  first read as paid, scheduled and cancelled (see *Traps*), so the rules
+  below apply to them too: a future-dated `0` is `scheduled`. The states
+  are decided in this order, from its `status` in any case:
   1. `failed`: it says declined, denied, failed, rejected, voided, expired,
      cancelled, returned, bounced, charged back, error, unauthorized or
      refunded, its words joined in whatever way (`charge-back`,
@@ -178,8 +180,7 @@ first signed-in answers:
   written as the provider's: identifier type `claim`, not `insurer-claim`);
 - the formats of `admissionDate`, a charge's `date`, a payment's `date` and
   `createdAt`;
-- the raw values of a payment's `status` (the app's labels are Paid,
-  Scheduled and Cancelled);
+- whether a payment's `status` ever arrives as a word rather than a code;
 - whether amounts ever arrive as fractional numbers or strings;
 - the values of `imageFormat` and the encoding of `preview`;
 - whether a visitor is refused `payableStandingAmount` (the session check);
@@ -231,6 +232,10 @@ Whoever runs it decides whether that is a use the terms allow.
 - A `/graphql` request without `source: patient-client` is answered HTTP 400
   `"no source found"`, which looks like a signed-out session; it is the
   missing header.
+- A payment's `status` is a code, not a word: the app's payment history
+  names them `{paid: 0, scheduled: 1, cancelled: 2}` (*bundle*), as a
+  string or a number. flywire reads 0 as settled, 1 as scheduled and 2 as
+  failed; any other code is unconfirmed.
 - `payables` is answered `"failed to get payables"` (a GraphQL error, no
   data) unless the operation is named `payables` and the selection holds
   `paymentPlan`; the same fields under another operation name, or without
