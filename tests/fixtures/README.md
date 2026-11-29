@@ -19,7 +19,9 @@ the bill `null`, with no error) and `noGuarantor.json` (`payables` with
 dogfood` put in place of a fixture.
 
 Where the JavaScript does not say what a value looks like (a bill's
-`status`, a payment's `status`, `imageFormat`), the fixtures use a
-plausible value; `docs/api.md` lists each of them under "Not yet observed".
+`status`, `imageFormat`), the fixtures use a plausible value; `docs/api.md`
+lists each of them under "Not yet observed". A payment's `status` is a code
+in the portal (`0` paid, `1` scheduled, `2` cancelled); the
+`previousPayments` fixtures use words to exercise the word rules.
 When a signed-in answer is first seen, its shape (never its values) is
 what these files should be checked against.

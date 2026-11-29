@@ -134,8 +134,10 @@ How the answers are read (`src/reads.rs`):
   each (`unreadable`) instead of writing an Invoice without a total. The
   account's own `owes` is `standingAmount` either way.
 - A payment is settled only on positive evidence
-  (`PortalPayment::settlement`). The states are decided in this order, from
-  its `status` in any case:
+  (`PortalPayment::settlement`). The status codes `0`, `1` and `2` are
+  first read as paid, scheduled and cancelled (see *Traps*), so the rules
+  below apply to them too: a future-dated `0` is `scheduled`. The states
+  are decided in this order, from its `status` in any case:
   1. `failed`: it says declined, denied, failed, rejected, voided, expired,
      cancelled, returned, bounced, charged back, error, unauthorized or
      refunded, its words joined in whatever way (`charge-back`,

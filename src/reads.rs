@@ -119,8 +119,8 @@ pub struct PortalPayment {
     pub account: String,
     pub date: Option<String>,
     pub amount: Option<Cents>,
-    /// As the portal gives it (`Paid`, `Scheduled`, `Cancelled` are the
-    /// app's labels; the raw values are not yet observed).
+    /// As the portal gives it: the app's status code (`0` paid, `1`
+    /// scheduled, `2` cancelled), as text; `settlement` also reads words.
     pub status: Option<String>,
     /// How it was paid, as the portal words it (`Visa`, `cash`).
     pub method: Option<String>,
