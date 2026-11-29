@@ -9,8 +9,9 @@ days).
 `graphql/` holds the answers to the readers' GraphQL queries, one file per
 operation: `<operationName>.json`, or `<operationName>.<id>.json` for the
 answer to one id (`id`, `statementId` or the first of `payableIds` in the
-variables). `signedOut.json`, `error.json` and `noAnswer.json` (the list or
-the bill `null`, with no error) are the error answers the tests and `make
+variables). `signedOut.json`, `error.json`, `noAnswer.json` (the list or
+the bill `null`, with no error) and `noGuarantor.json` (`payables` with
+`guarantor.externalId` null) are the error answers the tests and `make
 dogfood` put in place of a fixture.
 
 Where the JavaScript does not say what a value looks like (a bill's

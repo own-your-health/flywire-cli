@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use pk_cli_core::private_file::{self, Replace};
-use pk_cli_core::{CliError, RangeArgs, Reason};
+use pk_cli_core::{CliError, RangeArgs};
 use pk_cli_documents::{Document, DownloadBatch, SavedDocument, SkippedDocument};
 use pk_med_records::dto::{kind, method, relationship};
 use pk_med_records::stream::skip;
@@ -111,37 +111,32 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// [`book`] with the patient's id, for `patients list` and `records
-/// export`. A sign-in with no accounts is exit 4. Accounts naming no
-/// guarantor, or a portal that refuses the guarantor query, are exit 5,
-/// since no id would stay the same from one run to the next; any other
-/// failure of that query is the client's own error.
+/// export`. A sign-in with no accounts is exit 4. The id hashes the
+/// provider, the profile and the smallest guarantor id the accounts name;
+/// when they name none (the portal answers `guarantor: null` for some
+/// sign-ins), the smallest account number, which the sign-in itself is
+/// made with. Neither is ever printed.
 pub fn patient_book(site: &Site) -> Result<Book, CliError> {
     let mut book = book(site)?;
     if book.accounts.is_empty() {
         return Err(CliError::NotFound("the sign-in shows no accounts".into())
             .with_remedy(format!("`{BIN} accounts list --profile <NAME>` shows what it reads")));
     }
-    let no_guarantor = || {
-        CliError::Upstream(
-            "the portal named no guarantor on the sign-in's accounts, so the patient has no stable id".into(),
-        )
-        .with_remedy(format!(
-            "the portal may have changed; `{BIN} api POST /graphql` shows its answer"
-        ))
-    };
-    // A refusal of the query (GraphQL errors, an HTTP 400) is the field
-    // refused; a 429 or 5xx keeps its own message, which says to retry.
-    let guarantors = match site.guarantors() {
-        Ok(g) => g,
-        Err(e) if e.reason() == Some(Reason::BadRequest) => return Err(no_guarantor()),
-        Err(e) => return Err(e),
-    };
-    // The smallest, should the accounts name more than one guarantor.
-    let Some(guarantor) = guarantors.iter().min() else {
-        return Err(no_guarantor());
+    let guarantor = book.accounts.iter().filter_map(|a| a.guarantor.as_deref()).min();
+    let key = match guarantor {
+        Some(g) => g.to_string(),
+        None => {
+            let number = book
+                .accounts
+                .iter()
+                .map(|a| a.number.as_str())
+                .min()
+                .unwrap_or_default();
+            format!("account:{number}")
+        }
     };
     let provider = site.provider().as_str();
-    let key = format!("{provider}\n{}\n{guarantor}", site.profile());
+    let key = format!("{provider}\n{}\n{key}", site.profile());
     book.mapper.patient_id = id_of("patient", &format!("{provider}-{:016x}", fnv1a(key.as_bytes())));
     Ok(book)
 }

@@ -29,6 +29,10 @@ pub struct PortalAccount {
     pub standing: Option<Cents>,
     /// The provider's name as the portal shows it (`payee`).
     pub payee: Option<String>,
+    /// The guarantor's id (`guarantor.externalId`), personal data used only
+    /// hashed into the patient id, never printed. `None` when the portal
+    /// names none.
+    pub guarantor: Option<String>,
     pub bills: Vec<PortalBill>,
 }
 
@@ -396,6 +400,7 @@ pub fn payables(data: &Value) -> Result<Vec<PortalAccount>, CliError> {
             number,
             standing: cents(p, "standingAmount", "payables")?,
             payee,
+            guarantor: p.get("guarantor").and_then(|g| text(g, "externalId")),
             bills,
         });
     }
@@ -408,18 +413,6 @@ fn no_answer(field: &str, what: &str) -> CliError {
     CliError::Upstream(format!(
         "the portal answered without {what} (`{field}` is missing or null) and named no error"
     ))
-}
-
-/// `payableGuarantors`' `data`: each account's guarantor id
-/// (`guarantor.externalId`), personal data used only hashed into the
-/// patient id. Accounts naming none are left out.
-pub fn guarantors(data: &Value) -> Vec<String> {
-    let list = data.pointer("/payables/payables").and_then(Value::as_array);
-    list.map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(|p| p.get("guarantor").and_then(|g| text(g, "externalId")))
-        .collect()
 }
 
 /// `getSingleBill`'s `data`. An answer without the bill (`bill` absent or

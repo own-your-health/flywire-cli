@@ -3,19 +3,16 @@
 //! Each is checked by `client::check_document` before it is sent, like any
 //! document.
 
-/// The accounts ("payables") and their bills. `filterClosedBills: false`
-/// asks for closed bills too; the app sends `true`.
+/// The accounts ("payables"), their bills and each account's guarantor,
+/// whose `externalId` keys the patient id and is never printed.
+/// `filterClosedBills: false` asks for closed bills too; the app sends
+/// `true`. The portal answers "failed to get payables" unless the
+/// operation is named `payables` and the selection holds `paymentPlan`,
+/// which no reader uses (docs/api.md, *traps*).
 pub const PAYABLES: &str = "query payables($filterClosedBills: Boolean) { \
 payables(filterClosedBills: $filterClosedBills) { payables { id accountNumber accountId standingAmount \
 bills { id admissionDate amountDue displayName status claimNo aPendingInsurance rawVisitType } \
-payee { companyName companyDisplayName } } } }";
-
-/// The same `payables`, trimmed to each account's guarantor, whose
-/// `externalId` keys the patient id and is never printed. Its own document,
-/// sent only by `patients list` and `records export`, so a portal that
-/// refuses the field fails those two and no other reader.
-pub const GUARANTORS: &str = "query payableGuarantors($filterClosedBills: Boolean) { \
-payables(filterClosedBills: $filterClosedBills) { payables { id guarantor { externalId } } } }";
+payee { companyName companyDisplayName } guarantor { externalId } paymentPlan { id } } } }";
 
 /// One bill's totals, the plans that covered it and its charges.
 pub const SINGLE_BILL: &str = "query getSingleBill($id: ID!) { bill(id: $id) { visitNumber accountNumber \
@@ -40,7 +37,6 @@ pastStatementsContent(id: $statementId) { imageFormat preview } }";
 /// Every document with its operation name, for the tests and `docs/api.md`.
 pub const ALL: &[(&str, &str)] = &[
     ("payables", PAYABLES),
-    ("payableGuarantors", GUARANTORS),
     ("getSingleBill", SINGLE_BILL),
     ("previousPayments", PREVIOUS_PAYMENTS),
     ("pastStatementsInfo", PAST_STATEMENTS),
