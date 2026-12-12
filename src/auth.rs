@@ -389,16 +389,28 @@ pub fn remove_login(gone: &StoredProfile, drop_entry: DropEntry<'_>) -> Result<(
 
 /// What `profiles remove` says of a renamed profile: the patient's id in a
 /// records store is made with the name the profile was added with, which only
-/// its config entry tells.
-pub fn removed_note(gone: &StoredProfile) -> Option<String> {
-    let first = session::added_as(gone);
-    (first != gone.name().as_str()).then(|| {
-        format!(
-            "`{}` was added as `{first}`, and the patient's id in exported records is made with that name: to get the \
-             same id again, `{BIN} profiles add {first}`, sign in, then `{BIN} profiles rename {first} {}`",
-            gone.name(),
-            gone.name()
-        )
+/// its config entry tells. `now` is the profiles that are left, when the config
+/// reads. Ready commands only while none of them has that first name: the last
+/// one would rename that other login.
+pub fn removed_note(gone: &StoredProfile, now: Option<&Profiles>) -> Option<String> {
+    let (first, present) = (session::added_as(gone), gone.name());
+    if first == present.as_str() {
+        return None;
+    }
+    let why =
+        format!("`{present}` was added as `{first}`, and the patient's id in exported records is made with that name");
+    let free = now.is_some_and(|now| now.names().all(|n| n.as_str() != first));
+    let has = now.map_or("may have", |_| "has");
+    Some(match free {
+        true => format!(
+            "{why}: to get the same id again, `{BIN} profiles add {first}`, sign in, then `{BIN} profiles rename \
+             {first} {present}`"
+        ),
+        false => format!(
+            "{why}. Another profile {has} the name `{first}` now: to get the same id again, give that profile another \
+             name first. Then add a new one as `{first}`, sign in, and rename it. The other can have its name back \
+             after that"
+        ),
     })
 }
 
@@ -828,17 +840,38 @@ mod tests {
     }
 
     /// Only a renamed profile's removal loses the name its exported ids are
-    /// made with, so only that one is told of.
+    /// made with, so only that one is told of. While another profile has that
+    /// name, or the config does not say, no command is given that names it.
     #[test]
     fn removing_a_renamed_profile_names_the_name_it_was_added_with() {
         let name = |n: &str| ProfileName::parse(n).unwrap();
         let mut profiles = Profiles::new();
-        profiles.add(name("adult1"));
-        assert_eq!(removed_note(&profiles.stored(&name("adult1")).unwrap()), None);
-        profiles.rename(&name("adult1"), &name("home")).unwrap();
-        let note = removed_note(&profiles.stored(&name("home")).unwrap()).unwrap();
-        assert!(note.contains("profiles add adult1`"), "{note}");
-        assert!(note.contains("profiles rename adult1 home`"), "{note}");
+        profiles.add(name("a"));
+        assert_eq!(
+            removed_note(&profiles.stored(&name("a")).unwrap(), Some(&Profiles::new())),
+            None
+        );
+        profiles.rename(&name("a"), &name("b")).unwrap();
+        let gone = profiles.stored(&name("b")).unwrap();
+        profiles.remove(&name("b"));
+        let note = removed_note(&gone, Some(&profiles)).unwrap();
+        assert!(note.contains("profiles add a`"), "{note}");
+        assert!(note.contains("profiles rename a b`"), "{note}");
+
+        // `a` is another login by now: adding it would fail, and the rename
+        // would give that login the removed one's name.
+        profiles.add(name("a"));
+        for (now, has) in [(Some(&profiles), "has"), (None, "may have")] {
+            let note = removed_note(&gone, now).unwrap();
+            assert!(
+                note.contains(&format!("Another profile {has} the name `a` now")),
+                "{note}"
+            );
+            assert!(
+                !note.contains("profiles add") && !note.contains("profiles rename"),
+                "{note}"
+            );
+        }
     }
 
     /// One vault serves every `--config`: the question says so, with how many

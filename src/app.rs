@@ -461,7 +461,8 @@ impl ProfileHost for Host<'_> {
     }
     fn remove_data(&self, gone: &StoredProfile, drop_entry: DropEntry<'_>) -> Result<(), CliError> {
         crate::auth::remove_login(gone, drop_entry)?;
-        if let Some(note) = crate::auth::removed_note(gone).filter(|_| !self.1) {
+        let now = configured(self.0).ok();
+        if let Some(note) = crate::auth::removed_note(gone, now.as_ref()).filter(|_| !self.1) {
             eprintln!("note: {note}");
         }
         Ok(())

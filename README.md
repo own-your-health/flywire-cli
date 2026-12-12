@@ -139,8 +139,10 @@ the records under it. A rename leaves it as it is. For a profile that was
 renamed, only its config entry tells that first name: once the profile is
 removed, or the config is lost, adding it under its present name gives the
 patient another id, and the records another patient. To get the first id
-again, add the profile under the first name, sign in, and rename it. `profiles
-remove` prints those commands when the two names differ.
+again, add the profile under the first name, sign in, and rename it. When
+another profile has the first name by then, give that one another name before,
+and its own back after. `profiles remove` says which it is when the two names
+differ.
 
 `auth logout` removes the session, then the browser profile. `profiles remove`
 starts with the browser profile and, while Chrome is open on it, removes
