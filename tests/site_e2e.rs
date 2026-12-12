@@ -19,6 +19,7 @@ use flywire::portal::{Env, Site, Warnings};
 use flywire::readers::{self, Downloaded};
 use flywire::session::{Session, SessionStore};
 use flywire::site::Provider;
+use pk_cli_auth::refresh_lock::RefreshLock;
 use pk_cli_auth::vault::{KeyStore, MemoryKeys, Vault};
 use pk_cli_config::profile::{ProfileName, Profiles, StoredProfile, NEWER_KEY};
 use pk_cli_config::ConfigStore;
@@ -341,6 +342,33 @@ fn refreshed_cookies_are_written_back_once() {
     assert!(!site.finish().unwrap());
     let stored = env.sessions.get(&adult1()).unwrap().unwrap();
     assert_eq!(stored.cookie_header.expose(), "_simplee_store2=dummy9");
+}
+
+/// The cookies are written back under the lock that a sign-in and a logout
+/// take: while another process has it, they are not.
+#[test]
+fn cookies_are_written_back_under_the_lock() {
+    let server = serve(routes(), Some("_simplee_store2=dummy2; Path=/; Secure; HttpOnly"));
+    let mut env = env(&server, "lock");
+    let path = env.sessions.lock.path().to_path_buf();
+    env.sessions.lock = RefreshLock::at(&path).wait_at_most(Duration::from_millis(50));
+    let cookies = |env: &Env| {
+        env.sessions
+            .get(&adult1())
+            .unwrap()
+            .unwrap()
+            .cookie_header
+            .expose()
+            .to_string()
+    };
+    let before = cookies(&env);
+    let site = Site::open(&env, &adult1()).unwrap();
+    site.query("payableStandingAmount", STANDING, json!({})).unwrap();
+    let held = RefreshLock::at(&path).hold(|| Ok(site.finish()));
+    assert_eq!(held.unwrap().unwrap_err().exit_code(), 5);
+    assert_eq!(cookies(&env), before);
+    assert!(site.finish().unwrap());
+    assert_ne!(cookies(&env), before);
 }
 
 /// A profile that was removed while the command read gets no cookies, also

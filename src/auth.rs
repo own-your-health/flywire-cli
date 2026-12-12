@@ -200,7 +200,7 @@ fn browser_session(
     .map_err(|e| match e {
         e @ BrowserError::ChromeNotFound(_) => CliError::from(e).with_remedy(format!(
             "without Chrome, copy the Cookie header of a {host} request from a signed-in browser's DevTools and \
-             pipe it to `{BIN} auth login --stdin --provider {provider}`"
+             pipe it to `{BIN} auth login --stdin --user-agent <USER-AGENT> --provider {provider} --profile {profile}`"
         )),
         e => e.into(),
     })?;
@@ -918,6 +918,101 @@ mod tests {
         assert!(matches!(of("adult1"), (true, None)));
         assert!(matches!(of("adult2"), (true, Some(_))));
         assert!(matches!(of("adult3"), (false, None)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `auth login --from-env`, unverified, into `store`.
+    fn cmd(words: &[&str]) -> LoginCmd {
+        use clap::Parser;
+        let base = [
+            "flywire",
+            "auth",
+            "login",
+            "--provider",
+            "exampleclinic",
+            "--no-verify",
+            "--user-agent",
+            "x",
+            "--from-env",
+        ];
+        match crate::cli::Cli::try_parse_from(base.iter().chain(words))
+            .unwrap()
+            .command
+        {
+            crate::cli::Command::Auth(crate::cli::AuthCmd::Login(cmd)) => cmd,
+            _ => panic!("not auth login"),
+        }
+    }
+
+    /// A sign-in stores its session for the profile it started for, and nothing
+    /// when that was removed meanwhile, also with one of its name added again.
+    #[test]
+    fn a_sign_in_stores_nothing_for_a_profile_removed_meanwhile() {
+        const VAR: &str = "FLYWIRE_TEST_SIGN_IN";
+        std::env::set_var(VAR, "dummy_a=1");
+        let dir = temp_dir("meanwhile");
+        let keys = Arc::new(MemoryKeys::new());
+        let open = || SessionStore::with_vault(Vault::new(keys.clone(), dir.join("vault")));
+        let sign_in = |words: &[&str], load: &dyn Fn() -> Result<Profiles, CliError>| {
+            login_in(
+                &open(),
+                &cmd(words),
+                &example(),
+                "http://127.0.0.1:9",
+                &stored("adult1"),
+                false,
+                true,
+                load,
+            )
+        };
+        let mut now = Profiles::new();
+        assert!(sign_in(&[VAR], &|| Ok(now.clone())).is_err());
+        assert!(matches!(open().held(&stored("adult1")).unwrap(), Held::Nothing));
+        now.add(ProfileName::parse("adult1").unwrap());
+        assert!(sign_in(&[VAR], &|| Ok(now.clone())).is_err());
+        assert!(matches!(open().held(&stored("adult1")).unwrap(), Held::Nothing));
+
+        let there: Profiles = serde_json::from_str(r#"{"adult1":{}}"#).unwrap();
+        sign_in(&[VAR], &|| Ok(there.clone())).unwrap();
+        assert!(matches!(open().held(&stored("adult1")).unwrap(), Held::Is(_)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A stored session, also one that does not read, is replaced only with
+    /// `--overwrite`, which is said before the input is read.
+    #[test]
+    fn a_stored_session_is_replaced_with_overwrite_only() {
+        let dir = temp_dir("overwrite");
+        let keys = Arc::new(MemoryKeys::new());
+        let open = || SessionStore::with_vault(Vault::new(keys.clone(), dir.join("vault")));
+        let there: Profiles = serde_json::from_str(r#"{"adult1":{}}"#).unwrap();
+        // A variable that is not set is exit 2 as well, with another message.
+        let refused = |words: &[&str]| {
+            let load = || Ok(there.clone());
+            login_in(
+                &open(),
+                &cmd(words),
+                &example(),
+                "http://127.0.0.1:9",
+                &stored("adult1"),
+                false,
+                true,
+                load,
+            )
+            .unwrap_err()
+        };
+        let vault = Vault::new(keys.clone(), dir.join("vault"));
+        for damaged in [false, true] {
+            open().put(&stored("adult1"), &dummy_session()).unwrap();
+            if damaged {
+                vault.put("adult1/session", &Secret::new("not-a-session")).unwrap();
+            }
+            let e = refused(&["FLYWIRE_TEST_NOT_SET"]);
+            assert_eq!(e.exit_code(), 2, "{e}");
+            assert!(e.message().contains("already stored"), "{e}");
+            let e = refused(&["FLYWIRE_TEST_NOT_SET", "--overwrite"]);
+            assert!(e.message().contains("FLYWIRE_TEST_NOT_SET"), "{e}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

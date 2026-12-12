@@ -98,7 +98,7 @@ The documents are the app's own, trimmed to these fields
 
 | Command | Queries | Fields used |
 |---|---|---|
-| `patients list` | `payables(filterClosedBills: false)` | `payee.companyDisplayName` or `companyName` (the organization's name), and the smallest `guarantor.externalId` the accounts name, else the smallest account number, hashed with the provider and the profile into the patient id, never printed |
+| `patients list` | `payables(filterClosedBills: false)` | `payee.companyDisplayName` or `companyName` (the organization's name), and the smallest `guarantor.externalId` the accounts name, else the smallest account number, hashed with the provider and the name the profile was added with into the patient id, never printed |
 | `accounts list` | `payables(filterClosedBills: false)` | `id`, `accountNumber` (else `accountId`), `standingAmount`, `payee`, and each bill's `amountDue` and `aPendingInsurance` |
 | `bills list [--open] [--since] [--until] [--account]` | `payables(filterClosedBills: false)` | each bill's `id`, `displayName`, `admissionDate`, `amountDue`, `aPendingInsurance`, `status`, `claimNo`, `rawVisitType` |
 | `bills show <ID>` | `payables`, then `bill(id)` (`getSingleBill`) | the bill's row, then `visitNumber`, `aTotalBilled`, `insuranceAmount`, `aTotalInsuranceAdjustments`, `aPatientPayments`, `aTotalPatientAdjustments`, `aPendingInsurance`, `aInsuranceResp`, `planCoverages { payer priority insuranceName insurancePlan }`, `charges { amount date description cptCode { code translation } revenueCode { code translation } }` |
