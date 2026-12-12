@@ -25,3 +25,7 @@ in the portal (`0` paid, `1` scheduled, `2` cancelled); the
 `previousPayments` fixtures use words to exercise the word rules.
 When a signed-in answer is first seen, its shape (never its values) is
 what these files should be checked against.
+
+`written-by-v0.1.1.json` is a config, a vault (its files in base64) and the
+vault's key, written by flywire v0.1.1's own code with dummy values: two
+profiles, each with a session. The key was made for this file.

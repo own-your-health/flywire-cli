@@ -1,0 +1,14 @@
+{
+  "synthetic": "Written by flywire v0.1.1's own code (SessionStore::put, ConfigStore::save) with dummy values. vault_key is the keychain item, made for this file.",
+  "config": {
+    "profiles": {
+      "adult1": {},
+      "adult2": {}
+    }
+  },
+  "vault": {
+    "70ae2f61cf48afade9def9458e9969ff391a3f1debc3a5a22b48a40f2cec2739.pkv": "UEtWMX3bKZtLynMvChY6bweMpdXfr7Glt/EuhgGmMHpWr93v8+i3zYDlnyiQiNiOe04pNBT9/r3LP+3VQhtdOaBad+4ep7YlXaBOiKB0+z33jtpQcgxBZrRb41K8pfqdThdbDSWPEfE1pjaYnEY6np9VqjAxNzMV/KJBs1kcVaFpCK479wNKFtsxBkBCaZVEe5bS+Kgedlt2It0WXa3aq7W2LpzU6994QsDl0Qofjg9tP/3Cbx/pl8m3IA91fkvU5gUgIqv7FCJlk60v6MGrUp4OC6rlX/L5+vvjk8cQliyPQeNulpXBTXHLqZJHKvLu+ax4Uq5mMaTERnY=",
+    "715018c5412f07e403e79a51da5a8b0e112b96f176e5e550f40cca508494431b.pkv": "UEtWMbSc4QA5rXvPPhwhMUxqlMSYEPS7jroZFWw9z7uyoDmav3XqY7MXyX1d7hJDSs6y2I3PkEGMp+B4+bwwSWMTiaqhr0QTvXOlbPfbIzZZmfCMo4/TpduZVPkMy5C3klkUYbY5CFWa7tutxB7v15CaAvHA72QEAZvP71SBRbinS2Qx9/qg2oTLM4FvyLUuCaBpFaCkChAuMQ2/DOlGi+9YGFcHUCyKRG8meh2cmqWzM5jb8q87jAqO55zKCWLYVhUT+ygywQtXpZPbnVLUzvCqCebJC+EZuS2vAy5nFpKHD056L2ykK76uugCzqSxNONMCB/eYRTrZpGY="
+  },
+  "vault_key": "{\"format\":1,\"key\":\"abababababababababababababababababababababababababababababababab\"}"
+}

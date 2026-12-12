@@ -1,7 +1,7 @@
 //! Black-box tests of the binary's surface. None reaches a portal:
 //! each renders help or info, is refused by argument checks that run before
 //! a session is read, or finds no session stored. The config directory is a
-//! temp dir, never the developer's, and `FLYWIRE_PROFILE` is cleared.
+//! temp dir, never the developer's, and so is `HOME`.
 //!
 //! None reaches the real keychain or browser profile:
 //! `FLYWIRE_KEYCHAIN_SERVICE` names a service that holds nothing (a missing
@@ -53,8 +53,8 @@ fn bare() -> Command {
     let mut cmd = Command::cargo_bin("flywire").unwrap();
     cmd.env("FLYWIRE_KEYCHAIN_SERVICE", HERMETIC_SERVICE)
         .env("XDG_DATA_HOME", tmp())
+        .env("HOME", tmp())
         .env_remove("FLYWIRE_CHROME")
-        .env_remove("FLYWIRE_PROFILE")
         .env_remove("FLYWIRE_BASE_URL")
         .env_remove("NO_COLOR");
     cmd
@@ -89,7 +89,9 @@ fn every_command_renders_help() {
         vec!["profiles", "--help"],
         vec!["profiles", "list", "--help"],
         vec!["profiles", "add", "--help"],
+        vec!["profiles", "rename", "--help"],
         vec!["profiles", "remove", "--help"],
+        vec!["profiles", "leftovers", "--help"],
         vec!["config", "--help"],
         vec!["config", "path", "--help"],
         vec!["config", "show", "--help"],
@@ -154,73 +156,6 @@ fn completions_and_version_run() {
 #[test]
 fn no_color_is_accepted() {
     flywire().env("NO_COLOR", "1").arg("info").assert().success();
-}
-
-/// A command that signs in needs a configured profile: none given is exit 2
-/// listing the configured ones, an unknown one too, and a lone profile is
-/// never picked.
-#[test]
-fn a_login_command_needs_its_profile() {
-    for args in [
-        vec!["auth", "status"],
-        vec!["auth", "logout"],
-        vec!["api", "GET", "/app/bills"],
-        vec!["patients", "list"],
-        vec!["accounts", "list"],
-        vec!["bills", "list"],
-        vec!["bills", "show", "BILL-0000001"],
-        vec!["payments", "list"],
-        vec!["documents", "list"],
-        vec!["documents", "download", "STMT-0000001"],
-        vec!["records", "export", "-o", "unused"],
-    ] {
-        let out = flywire().args(&args).arg("--json").assert().code(2);
-        let v = json_of(&out);
-        assert_eq!(v["error"]["code"], "usage", "{args:?}");
-        let message = v["error"]["message"].as_str().unwrap();
-        assert!(message.contains("adult1"), "{args:?}: {message}");
-    }
-    let out = flywire()
-        .args(["api", "GET", "/app/bills", "--profile", "nobody", "--json"])
-        .assert()
-        .code(2);
-    assert!(json_of(&out)["error"]["message"].as_str().unwrap().contains("adult1"));
-    // With none configured, it names `profiles add`.
-    let out = bare()
-        .env("XDG_CONFIG_HOME", tmp())
-        .args(["api", "GET", "/app/bills", "--json"])
-        .assert()
-        .code(2);
-    assert!(json_of(&out)["error"].to_string().contains("profiles add"));
-}
-
-/// The variable stands in for the flag.
-#[test]
-fn the_profile_variable_is_read() {
-    flywire()
-        .env("FLYWIRE_PROFILE", "adult1")
-        .args(["auth", "status", "--json"])
-        .assert()
-        .success();
-}
-
-#[test]
-fn a_command_without_a_login_takes_no_profile() {
-    for args in [
-        vec!["info"],
-        vec!["profiles", "list"],
-        vec!["config", "path"],
-        vec!["auth", "reset", "--force"],
-        vec!["completions", "bash"],
-    ] {
-        flywire().args(&args).args(["--profile", "adult1"]).assert().code(2);
-    }
-    // The variable is not read by them.
-    flywire()
-        .env("FLYWIRE_PROFILE", "adult1")
-        .arg("info")
-        .assert()
-        .success();
 }
 
 /// A signed-out profile: status says so, and a read is exit 3 naming the
@@ -342,27 +277,22 @@ fn profiles_are_added_listed_and_removed() {
         serde_json::json!({ "schema": "profile-list/v1", "profiles": [] })
     );
     let out = run(&["profiles", "add", "adult2", "--json"]).assert().success();
-    assert_eq!(json_of(&out)["added"], true);
-    let out = run(&["profiles", "add", "adult2", "--json"]).assert().success();
-    assert_eq!(json_of(&out)["added"], false);
-    run(&["profiles", "add", "Bad Name"]).assert().code(2);
-    let out = run(&["profiles", "list", "--json"]).assert().success();
-    assert_eq!(json_of(&out)["profiles"][0]["name"], "adult2");
-    // Removing asks; without a terminal it needs --force (exit 6).
-    run(&["profiles", "remove", "adult2"]).assert().code(6);
-    run(&["profiles", "remove", "nobody", "--force"]).assert().code(4);
-    let out = run(&["profiles", "remove", "adult2", "--force", "--json"])
-        .assert()
-        .success();
     let v = json_of(&out);
-    assert_eq!(v["schema"], "profile-remove/v1");
-    assert_eq!(v["session_removed"], false);
-    assert!(
-        v.get("browser_profile_removed").is_none(),
-        "left alone under the test service"
+    assert_eq!(
+        (&v["schema"], &v["name"]),
+        (&"profile-change/v1".into(), &"adult2".into()),
+        "{v}"
     );
+    run(&["profiles", "add", "adult2"]).assert().code(2);
+    run(&["profiles", "add", "Bad Name"]).assert().code(2);
+    run(&["profiles", "rename", "adult2", "home"]).assert().success();
     let out = run(&["profiles", "list", "--json"]).assert().success();
-    assert!(json_of(&out)["profiles"].as_array().unwrap().is_empty());
+    assert_eq!(json_of(&out)["profiles"][0]["name"], "home");
+    // Removing asks; without a terminal it needs --force (exit 6). One that
+    // goes through is a unit test: with this `HOME` macOS has no keychain to
+    // reach, which stops it.
+    run(&["profiles", "remove", "home"]).assert().code(6);
+    run(&["profiles", "remove", "nobody", "--force"]).assert().code(2);
 }
 
 #[test]
