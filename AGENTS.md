@@ -68,17 +68,24 @@ These are not negotiable.
 ## Profiles and the session
 
 Every command that reads the site takes `--profile <NAME>`
-(`FLYWIRE_PROFILE`), which must be configured (`profiles add`); a
+(medical-common DESIGN.md §1.1), which must be configured (`profiles add`); a
 missing or unknown one is exit 2 listing the configured ones, and a lone
-profile is never picked (`pk_cli_config::profile::resolve`). A session is the provider's
+profile is never picked. A session is the provider's
 portal name, the cookie jar and the browser's user agent, in the vault entry
-`<profile>/session`
+`<storage name>/session`
 (`pk_cli_auth::vault::Vault::for_binary("flywire")`: one keychain item,
 `vault-key` in `piekstra.flywire`, and an encrypted file per entry
 under `~/.config/flywire/vault/`). A `--browser` sign-in runs in the
 profile's own kept Chrome profile (`Launch::profile_name`). `profiles
-remove` removes the session and that browser profile before the profile;
-`auth reset` is `Vault::clear`.
+remove` removes that browser profile, the session, then the profile; `auth
+reset` is `Vault::clear` under the lock.
+
+`profiles` is cli-common's. What is kept for a profile is named by
+`StoredProfile::storage()`, never by the profile's name, which a rename
+changes. Every write and removal of a session goes through
+`SessionStore::lock`, which is not re-entrant. Only `Held::Lost` may be replaced
+or removed unread: an error is a keychain that did not give the key, and stops a
+command with nothing changed.
 
 `auth login --provider <PROVIDER>` names the portal; it is kept with the
 session, so later commands need only `--profile`. The sign-in is the
@@ -119,6 +126,8 @@ service that holds nothing, with a temp `XDG_CONFIG_HOME`.
   and each reader command's document and the export's FHIR on the
   fixtures in `tests/fixtures/graphql/`, with the signed-out, GraphQL-error
   and bad-amount paths.
+- `tests/profile_required.rs`: every command, with whether it needs a login
+  (pk-med-records' `command_tests!`). A new command is added to its table.
 - `tests/no_personal_data.rs`.
 
 `make verify` = fmt-check, clippy, test, smoke.

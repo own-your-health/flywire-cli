@@ -9,14 +9,15 @@ a records store merges the same bill pulled twice.
 
 One sign-in is one patient at one provider. The stream's header names the
 organization `org-<provider>` and the patient `patient-<provider>-<hash>`,
-a hash of the provider, the flywire profile and the portal's id for the
-accounts' guarantor (`payables.guarantor.externalId`, the smallest if
+a hash of the provider, the name the flywire profile was added with and the
+portal's id for the accounts' guarantor (`payables.guarantor.externalId`, the smallest if
 they name several). No number from the portal shows in it, and the header
 carries no name. The id stays the same while accounts are added or drop
-out and across sign-ins to the profile. It changes if the portal gives the
-guarantor another id, or for another profile: a profile reused for
-another person's accounts gets a new id rather than merging two people's
-records. When the accounts name no guarantor, the smallest account number
+out and across sign-ins to the profile, and through `profiles rename`. It
+changes if the portal gives the guarantor another id, or for a profile added
+under another name (README, "Profiles", says how to get a renamed profile's id
+back). A profile reused for another person's accounts gets a new id rather than
+merging two people's records. When the accounts name no guarantor, the smallest account number
 keys it instead: then the id changes when that account drops out or an
 account with a smaller number appears, and when the portal starts or stops
 naming a guarantor. The id is a stable key, not a secret: a hash of a short

@@ -115,7 +115,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 
 /// [`book`] with the patient's id, for `patients list` and `records
 /// export`. A sign-in with no accounts is exit 4. The id hashes the
-/// provider, the profile and the smallest guarantor id the accounts name;
+/// provider, the name the profile was added with and the smallest guarantor id the accounts name;
 /// when they name none (the portal answers `guarantor: null` for some
 /// sign-ins), the smallest account number, which the sign-in itself is
 /// made with. Neither is printed as such, but the id is no secret (see the
@@ -140,7 +140,7 @@ pub fn patient_book(site: &Site) -> Result<Book, CliError> {
         }
     };
     let provider = site.provider().as_str();
-    let key = format!("{provider}\n{}\n{key}", site.profile());
+    let key = format!("{provider}\n{}\n{key}", site.added_as());
     book.mapper.patient_id = id_of("patient", &format!("{provider}-{:016x}", fnv1a(key.as_bytes())));
     Ok(book)
 }
