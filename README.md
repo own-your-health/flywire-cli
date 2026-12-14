@@ -95,7 +95,9 @@ ended it, a read exits 3 and prints the command that signs in again:
 | Command | Output |
 |---|---|
 | `profiles list\|add\|rename\|remove\|leftovers` | `profile-list/v1`, `profile-change/v1`, `profile-leftovers/v1`, `profile-leftover-removed/v1` |
-| `auth login --browser --provider <P>`, `auth status\|logout\|reset` | `auth-login/v1`, `auth-status/v1`, … |
+| `auth login --browser --provider <P>`, `auth status\|logout` | `auth-login/v1`, `auth-status/v1`, `auth-logout/v1` |
+| `auth reset [--force]` | `auth-reset/v1`, the family's: `entries_removed`, and `sessions_removed`, the same count, deprecated: it goes at the next minor version; `ended_at_provider: false`, since the portal is not told; `remedy`, the command that signs in again. No profile |
+| `auth key [--no-dialog\|--wait <SECONDS>]` | `auth-key/v1`: reads the vault's key past every cache and says whether macOS asked. No profile. Run it once at the screen after an install or an update and choose Always Allow |
 | `patients list` | `patient-list/v1`: the patient the sign-in is, with the id `records export --patient` takes |
 | `accounts list` | `account-list/v1`: each account's number, provider, what is owed, bills and open bills |
 | `bills list [--open] [--account <ID>] [--since\|--until <DAY>] [--limit <N>]` | `bill-list/v1`: newest service first, open and closed |
@@ -111,12 +113,23 @@ ended it, a read exits 3 and prints the command that signs in again:
 | Exit code | When |
 | --- | --- |
 | 0 | ok |
-| 1 | other errors. From the keychain: the vault's key is lost (`flywire auth reset`), what is stored does not read (`flywire auth logout`), or the key was not given: its dialog was denied, or the keychain is locked with nobody to ask (`error.reason` is `key_not_read`; nothing is lost, so run the command again and allow it). While the dialog is open the command waits |
+| 1 | other errors. From the keychain: the vault's key is lost (`flywire auth reset`), what is stored does not read (`flywire auth logout`), or the key was not given at a terminal: its dialog was denied there, or the keychain is locked; nothing is lost, so run the command again and allow it. While the dialog is open the command waits |
 | 2 | usage (a mutation or a refused query included) |
-| 3 | signed out: sign in again. Also `profiles leftovers --no-dialog` when a dialog is needed, and when its `--wait` ran out (`error.reason` is `key_not_read`) |
+| 3 | signed out: sign in again. Also the vault's key not given with nobody to answer: a read without a terminal that waited 60 seconds for its dialog (`FLYWIRE_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none; do not run it again at once, since each run raises another dialog: answer it, or run `flywire auth key` at the screen), `profiles leftovers` with `--no-dialog` or `--wait`, and `auth key` whenever it did not get the key (a denied dialog, `--no-dialog` when one is needed, `--wait` ran out) |
 | 4 | not found |
 | 5 | The portal or the network failed; the keychain is out of reach (`error.reason` is `keychain_unreachable`: the process outlived its login session, or runs with another HOME); or another flywire held the session lock for too long. After that last one `auth logout` has deleted the session: run it again to finish |
 | 6 | a destructive command (`auth reset`, `profiles remove`, `profiles leftovers --remove`) without a terminal to ask on and without `--force` |
+
+A key that was not given has `error.reason` `key_not_read`, whatever the exit
+code: exit 1 at a terminal, exit 3 without one past its wait, and exit 3 from
+`auth key` always (cli-common's `auth key` contract, DESIGN.md §1.4). A script
+that must tell "allow the keychain's dialog" from "sign in again" reads
+`error.reason`.
+
+`records export --ndjson` that fails before its stream begins prints the error
+line, then its `--json` error document as the last line of stderr, so medrec
+reads why; stdout stays empty. `--ndjson` with `--json` is refused (exit 2),
+with its document on stdout as `--json` asks, since no stream begins.
 
 ## Profiles
 
@@ -149,7 +162,27 @@ starts with the browser profile and, while Chrome is open on it, removes
 nothing. `auth reset` removes the sessions of every `--config`: they share one
 vault. The portal is not told of a removal.
 
-### Upgrading
+### Upgrading to 0.3.0
+
+Nothing to do for sign-ins. Scripts change where they relied on one of these:
+
+- `auth-reset/v1` counts what went as `entries_removed`, with
+  `ended_at_provider: false` and a `remedy`. `sessions_removed`, the same count,
+  is still there and deprecated: it goes at the next minor version.
+- A command that nobody watches no longer waits for ever for the keychain:
+  without a terminal it ends after 60 seconds with exit 3 (`key_not_read`).
+  `FLYWIRE_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none. At a terminal
+  nothing changes.
+- A missing, unknown or malformed `--profile` has a reason in the JSON error:
+  `profile_required`, `profile_unknown`, `profile_invalid`. Exit 2, as before.
+- `records export --ndjson` without `--json` that fails before its stream begins
+  ends stderr with its error document.
+- New: `auth key`.
+
+Going back to 0.2.0 needs nothing: the config and the vault are as 0.2.0 left
+them.
+
+### Upgrading to 0.2.0
 
 Nothing to do for sign-ins: the profiles you have keep their names,
 sessions, browser profiles and settings. Scripts change where they relied on one of these:

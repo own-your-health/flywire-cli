@@ -20,7 +20,7 @@ from [medical-common](https://github.com/own-your-health/medical-common). Every
 |---|---|
 | `src/cli.rs` | the clap tree |
 | `src/app.rs` | dispatch, argument checks, profiles, config, info, output |
-| `src/auth.rs` | `auth login`, `status`, `logout` of one `--profile`, `auth reset`: the browser-profile seams |
+| `src/auth.rs` | `auth login`, `status`, `logout` of one `--profile`, `auth reset` (`reset_done`, `auth-reset/v1`'s shared fields): the browser-profile seams. `auth key` is in `src/app.rs`; it and `auth reset` refuse `--profile` |
 | `src/session.rs` | `SessionStore`: get, put and delete a profile's session in the vault; the only code that knows where it lives |
 | `src/site.rs` | the provider (`Provider`: one label on simpleepay.com), the sign-in: the browser capture and the session check (`SESSION_CHECK`, `judge`) |
 | `src/client.rs` | the reads: `query` (one GraphQL query's `data`), pacing, the cookie jar, `refuse` (answers to exit codes), and `api_request`, which checks an `api` request is a read before it is sent |
@@ -85,7 +85,9 @@ reset` is `Vault::clear` under the lock.
 changes. Every write and removal of a session goes through
 `SessionStore::lock`, which is not re-entrant. Only `Held::Lost` may be replaced
 or removed unread: an error is a keychain that did not give the key, and stops a
-command with nothing changed.
+command with nothing changed. A key read without a terminal ends after 60 seconds
+(exit 3, `key_not_read`): stop calling the command and tell the owner, since
+each run raises another dialog.
 
 `auth login --provider <PROVIDER>` names the portal; it is kept with the
 session, so later commands need only `--profile`. The sign-in is the

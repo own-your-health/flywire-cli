@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0
+
+- **Breaking: a command that nobody watches no longer waits for ever for the
+  keychain.** Without a terminal it ends after 60 seconds with exit 3
+  (`key_not_read`). Do not run it again at once, since each run raises another
+  dialog: answer the dialog, or run `flywire auth key` at the screen and choose
+  Always Allow. `FLYWIRE_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none.
+- **Breaking: a missing, unknown or malformed `--profile` has `error.reason`**
+  `profile_required`, `profile_unknown` or `profile_invalid`. Exit 2, as before.
+- `auth-reset/v1` is the family's document: `entries_removed`,
+  `ended_at_provider: false` and a `remedy`. `sessions_removed`, the same count,
+  is deprecated and goes at the next minor version.
+- New: `auth key` reads the vault's key past every cache and says whether macOS
+  asked (`auth-key/v1`). It takes no `--profile`.
+- `records export --ndjson` without `--json` that fails before its stream begins
+  prints its error document as stderr's last line, for medrec to read the
+  reason.
+- cli-common v0.57.0 and medical-common v0.6.21.
+
+Upgrading and going back: README, "Upgrading to 0.3.0".
+
 ## 0.2.0
 
 - **Breaking: every command that uses a sign-in names its profile with
