@@ -602,16 +602,37 @@ pub fn reset(
     if !force {
         pk_cli_core::confirm::confirm(force, &reset_question(&store, load))?;
     }
-    let removed = store.clear()?;
+    let v = reset_done(&store)?;
     if json {
-        output::json(&json!({ "schema": "auth-reset/v1", "sessions_removed": removed }));
+        output::json(&v);
     } else if !quiet {
-        eprintln!(
-            "reset: {removed} stored session(s) and the vault's key removed, and the portal was not told; sign in \
-             again with `{BIN} auth login --browser --provider <PROVIDER> --profile <NAME>`"
-        );
+        eprintln!("{}", reset_text(&v));
     }
     Ok(())
+}
+
+/// The reset itself, once asked, and its `auth-reset/v1` document: the
+/// family's (cli-common DESIGN §2.5), `entries_removed` and
+/// `ended_at_provider`. `sessions_removed` is the earlier name for the count,
+/// deprecated, and goes at the next minor.
+pub fn reset_done(store: &SessionStore) -> Result<Value, CliError> {
+    let removed = store.clear()?;
+    Ok(json!({
+        "schema": "auth-reset/v1",
+        "entries_removed": removed,
+        "sessions_removed": removed,
+        "ended_at_provider": false,
+        "remedy": format!("sign in again: `{BIN} auth login --browser --provider <PROVIDER> --profile <NAME>`"),
+    }))
+}
+
+/// What `auth reset` says on stderr without `--json`.
+pub fn reset_text(v: &Value) -> String {
+    format!(
+        "reset: {} stored session(s) and the vault's key removed, and the portal was not told; {}",
+        v["entries_removed"],
+        v["remedy"].as_str().unwrap_or_default()
+    )
 }
 
 #[cfg(test)]
@@ -899,6 +920,32 @@ mod tests {
         assert!(!asked.contains("of them"), "{asked}");
         assert!(asked.contains("Every --config shares the vault"), "{asked}");
         assert_eq!(keys.reads(), reads, "a dialog");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `auth reset` takes every session, and its document is the family's
+    /// `auth-reset/v1`: `entries_removed`, with `sessions_removed` kept for this
+    /// version (deprecated), `ended_at_provider`, and the command to sign in
+    /// again, which its text says too.
+    #[test]
+    fn a_reset_takes_every_session_and_says_the_shared_fields() {
+        let dir = temp_dir("reset-done");
+        let keys = Arc::new(MemoryKeys::new());
+        let open = || SessionStore::with_vault(Vault::new(keys.clone(), dir.join("vault")));
+        for name in ["adult1", "adult2"] {
+            open().put(&stored(name), &dummy_session()).unwrap();
+        }
+        let v = reset_done(&open()).unwrap();
+        assert_eq!(v["schema"], "auth-reset/v1", "{v}");
+        assert_eq!(v["entries_removed"], 2, "{v}");
+        assert_eq!(v["sessions_removed"], v["entries_removed"], "{v}");
+        assert_eq!(v["ended_at_provider"], false, "{v}");
+        assert_eq!(
+            v["remedy"],
+            "sign in again: `flywire auth login --browser --provider <PROVIDER> --profile <NAME>`"
+        );
+        assert!(open().vault().names().unwrap().is_empty());
+        assert_eq!(reset_text(&v), "reset: 2 stored session(s) and the vault's key removed, and the portal was not told; sign in again: `flywire auth login --browser --provider <PROVIDER> --profile <NAME>`");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

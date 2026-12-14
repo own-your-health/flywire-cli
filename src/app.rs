@@ -45,8 +45,29 @@ pub fn main() {
     match run(&cli) {
         Ok(0) => {}
         Ok(code) => std::process::exit(code),
-        Err(e) => std::process::exit(output::fail(&e, cli.common.json)),
+        Err(e) => {
+            // An export that failed before its stream began: after the line
+            // people read, its `--json` document as stderr's last line, for
+            // medrec to read its reason (medical-common v0.6.20). One that
+            // failed after the header ended its stream already.
+            if let Command::Records(RecordsCmd::Export(a)) = &cli.command {
+                if a.ndjson && !cli.common.json {
+                    std::process::exit(pk_med_records::fail_before_header(&e));
+                }
+            }
+            std::process::exit(output::fail(&e, cli.common.json));
+        }
     }
+}
+
+/// `auth key`: the vault's key read past every cache, with a lost key naming
+/// `auth reset`, as every other read does. Its report is printed here, and its
+/// exit code returned for `main` to end with.
+pub fn auth_key(cli: &Cli, args: &pk_cli_auth::key::KeyArgs) -> Result<i32, CliError> {
+    no_profile(cli, "auth key")?;
+    let store = crate::session::SessionStore::open()?;
+    let check = store.vault().check_key(args)?.map_failure(crate::session::lost_key);
+    Ok(check.emit(cli.common.json))
 }
 
 /// For a command that uses no one profile's sign-in: `--profile` is exit 2.
@@ -74,19 +95,17 @@ pub fn run(cli: &Cli) -> Result<i32, CliError> {
         require_profile(given, &profiles()?, BIN, EarlierSignIns::Never)
     };
     match &cli.command {
-        Command::Auth(AuthCmd::Reset { force }) => {
-            no_profile(cli, "auth reset")?;
-            let (json, quiet) = (cli.common.json, cli.common.quiet);
-            crate::auth::reset(*force, cli.common.interactive(), json, quiet, profiles)?;
-        }
         Command::Auth(cmd) => {
-            let profile = signed_in()?;
             let (json, quiet) = (cli.common.json, cli.common.quiet);
             match cmd {
-                AuthCmd::Login(args) => crate::auth::login(args, &profile, json, quiet, profiles)?,
-                AuthCmd::Status => crate::auth::status(&profile, json, quiet)?,
-                AuthCmd::Logout => crate::auth::logout(&profile, json, quiet)?,
-                AuthCmd::Reset { .. } => unreachable!("handled above"),
+                AuthCmd::Key(args) => return auth_key(cli, args),
+                AuthCmd::Reset { force } => {
+                    no_profile(cli, "auth reset")?;
+                    crate::auth::reset(*force, cli.common.interactive(), json, quiet, profiles)?;
+                }
+                AuthCmd::Login(args) => crate::auth::login(args, &signed_in()?, json, quiet, profiles)?,
+                AuthCmd::Status => crate::auth::status(&signed_in()?, json, quiet)?,
+                AuthCmd::Logout => crate::auth::logout(&signed_in()?, json, quiet)?,
             }
         }
         Command::Profiles(cmd) => {
