@@ -868,6 +868,174 @@ fn plans_list_shows_what_is_left_and_still_to_come() {
     assert_eq!(ids(&one, "id"), ["PLAN-0000002"]);
 }
 
+/// `withPlans.json` with the first account's plan edited.
+fn plan_routes_with(edit: impl Fn(&mut Value)) -> Routes {
+    let mut r = fixture_routes();
+    let mut v: Value = serde_json::from_str(&fixture("withPlans.json")).unwrap();
+    edit(&mut v["data"]["payables"]["payables"][0]["paymentPlan"]);
+    r.insert("POST graphql payables".into(), (200, JSON, v.to_string()));
+    r
+}
+
+/// The export's Contracts, every resource's id, and its trailer.
+fn exported_plans(tag: &str, routes: Routes) -> (Vec<Value>, Vec<String>, pk_med_records::Trailer) {
+    let server = serve(routes, None);
+    let env = env(&server, tag);
+    let site = Site::open(&env, &adult1()).unwrap();
+    let mut out = Vec::new();
+    readers::export(
+        &site,
+        "https://exampleclinic.simpleepay.com",
+        &mut out,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let (_, resources, trailer) = read_stream(&out);
+    let ids = resources
+        .iter()
+        .map(|r| format!("{}/{}", r["resourceType"].as_str().unwrap(), r["id"].as_str().unwrap()))
+        .collect();
+    let plans = resources
+        .into_iter()
+        .filter(|r| r["resourceType"] == "Contract")
+        .collect();
+    (plans, ids, trailer)
+}
+
+#[test]
+fn the_export_writes_a_plan_as_the_portal_states_it() {
+    use pk_med_records::bill::plan::{InstallmentState, Plan, PlanStatus, Role};
+    let (plans, ids, trailer) = exported_plans("plan-export", plan_routes());
+    assert_eq!(plans.len(), 2);
+    let p = Plan::read(&plans[0]).unwrap();
+    assert_eq!(p.status, Some(PlanStatus::Executed));
+    assert_eq!(p.site_status.as_deref(), Some("good_standing"));
+    assert!(p.automatic);
+    assert_eq!(p.number.as_ref().unwrap().1, "PLAN-0000001");
+    assert_eq!((p.count, p.left, p.missed_count), (Some(4), Some(4), Some(0)));
+    assert_eq!(p.remaining.as_ref().unwrap().to_string(), "45.00");
+    assert_eq!(p.first_date.as_ref().unwrap().as_str(), "2031-03-09");
+    assert_eq!(p.last_date.as_ref().unwrap().as_str(), "2031-06-09");
+    assert!(p.total.is_none() && p.frequency.is_none(), "the portal states neither");
+    for r in p.bills.iter().chain([&p.patient]).chain(&p.provider) {
+        assert!(ids.contains(r), "{r} is in the stream");
+    }
+    // Four are left; only the two the portal names are written.
+    let of: Vec<_> = p
+        .installments
+        .iter()
+        .map(|i| {
+            (
+                i.roles.clone(),
+                i.date.as_ref().unwrap().as_str(),
+                i.amount.as_ref().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        of,
+        [
+            (vec![Role::Next], "2031-03-09", "11.85".to_string()),
+            (vec![Role::Last], "2031-06-09", "9.45".to_string()),
+        ]
+    );
+    assert!(p
+        .installments
+        .iter()
+        .all(|i| i.state == Some(InstallmentState::Scheduled) && i.number.is_none()));
+    let text = plans[0].to_string();
+    assert!(
+        !text.contains("2031-04-09") && !text.contains("2031-05-09"),
+        "no worked-out day"
+    );
+    // `past_due` is no word the app has: no status, and the word as given.
+    let late = Plan::read(&plans[1]).unwrap();
+    assert_eq!((late.status, late.site_status.as_deref()), (None, Some("past_due")));
+    assert_eq!(late.missed_count, Some(1));
+    assert!(!late.automatic);
+    assert_eq!(trailer.counts["PaymentReconciliation"], 4, "a plan is no payment");
+}
+
+#[test]
+fn a_plan_keeps_its_id_after_a_payment() {
+    let id = |tag: &str, edit: &dyn Fn(&mut Value)| exported_plans(tag, plan_routes_with(edit)).0[0]["id"].clone();
+    let paid = |p: &mut Value| {
+        p["leftInstallmentsCount"] = json!(3);
+        p["balanceRemaining"] = json!(3315);
+        p["nextInstallment"]["installmentDate"] = json!("2031-04-09");
+    };
+    assert_eq!(id("plan-id-a", &|_| {}), id("plan-id-b", &paid));
+    let unnumbered = |p: &mut Value| p["id"] = Value::Null;
+    let facts = id("plan-id-c", &unnumbered);
+    assert_ne!(facts, id("plan-id-d", &|_| {}));
+    assert_eq!(
+        facts,
+        id("plan-id-e", &|p| {
+            unnumbered(p);
+            paid(p);
+        })
+    );
+}
+
+#[test]
+fn the_last_installment_left_is_the_next_one_too() {
+    use pk_med_records::bill::plan::{Plan, Role};
+    let (plans, _, _) = exported_plans(
+        "plan-last",
+        plan_routes_with(|p| {
+            p["leftInstallmentsCount"] = json!(1);
+            p["nextInstallment"] = json!({"installmentDate": "2031-06-09", "amountToPay": 945});
+        }),
+    );
+    let p = Plan::read(&plans[0]).unwrap();
+    assert_eq!(p.installments.len(), 1);
+    assert_eq!(p.installments[0].roles, [Role::Next, Role::Last]);
+}
+
+#[test]
+fn a_plan_that_does_not_read_is_a_skip_and_stops_no_other_read() {
+    for (tag, edit) in [
+        (
+            "plan-bad-amount",
+            (|p: &mut Value| p["balanceRemaining"] = json!("45.00")) as fn(&mut Value),
+        ),
+        ("plan-bad-shape", |p| *p = json!("PLAN-0000001")),
+        ("plan-no-id", |p| {
+            p["id"] = Value::Null;
+            p["startDate"] = Value::Null;
+        }),
+    ] {
+        let (plans, ids, trailer) = exported_plans(tag, plan_routes_with(edit));
+        assert_eq!(plans.len(), 1, "{tag}: the other account's plan stays");
+        assert!(trailer.complete, "{tag}");
+        assert!(ids.iter().any(|i| i.starts_with("Invoice/")), "{tag}");
+        let skips: Vec<_> = trailer
+            .skipped
+            .iter()
+            .filter(|s| s.resource_type.as_deref() == Some("Contract"))
+            .collect();
+        assert_eq!(skips.len(), 1, "{tag}");
+        assert_eq!(skips[0].code, "unreadable");
+        assert!(!skips[0].reason.contains("45.00"), "the value stays out of the reason");
+    }
+    let server = serve(plan_routes_with(|p| p["balanceRemaining"] = json!("45.00")), None);
+    let env = env(&server, "plan-bad-reads");
+    let site = Site::open(&env, &adult1()).unwrap();
+    assert!(readers::accounts_list(&site).is_ok());
+    assert!(readers::bills_list(&site, None, false, &RangeArgs::default()).is_ok());
+    for e in [
+        readers::plans_list(&site, None).err().unwrap(),
+        readers::payments_list(&site, None, &RangeArgs::default())
+            .err()
+            .unwrap(),
+    ] {
+        assert_eq!(e.exit_code(), 5);
+        assert!(e.to_string().contains("payables.paymentPlan.balanceRemaining"), "{e}");
+    }
+}
+
 #[test]
 fn no_plan_is_an_empty_list() {
     let server = serve(fixture_routes(), None);

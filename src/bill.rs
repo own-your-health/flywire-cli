@@ -283,7 +283,7 @@ impl Mapper {
         m
     }
 
-    fn system(&self, what: &str) -> String {
+    pub fn system(&self, what: &str) -> String {
         format!("urn:{}:{}:{what}", self.cli, self.organization_id)
     }
 

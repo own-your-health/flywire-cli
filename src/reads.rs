@@ -34,8 +34,19 @@ pub struct PortalAccount {
     /// names none.
     pub guarantor: Option<String>,
     pub bills: Vec<PortalBill>,
-    /// The payment plan the account is on, if any.
-    pub plan: Option<PortalPlan>,
+    /// The payment plan the account is on, if any, or why it did not read: a
+    /// plan that does not read takes no other read of the account with it.
+    pub plan: Result<Option<PortalPlan>, String>,
+}
+
+impl PortalAccount {
+    /// The payment plan, if any. One that did not read is exit 5.
+    pub fn plan(&self) -> Result<Option<&PortalPlan>, CliError> {
+        match &self.plan {
+            Ok(p) => Ok(p.as_ref()),
+            Err(why) => Err(CliError::Upstream(why.clone())),
+        }
+    }
 }
 
 /// An account's payment plan (`paymentPlan`). The portal names only the next
@@ -526,7 +537,7 @@ pub fn payables(data: &Value) -> Result<Vec<PortalAccount>, CliError> {
             payee,
             guarantor: p.get("guarantor").and_then(|g| text(g, "externalId")),
             bills,
-            plan: plan(p)?,
+            plan: plan(p).map_err(|e| e.message().to_string()),
         });
     }
     Ok(accounts)
@@ -534,10 +545,16 @@ pub fn payables(data: &Value) -> Result<Vec<PortalAccount>, CliError> {
 
 /// An account's `paymentPlan`, `None` when it is on none.
 fn plan(account: &Value) -> Result<Option<PortalPlan>, CliError> {
-    let Some(v) = account.get("paymentPlan").filter(|v| v.is_object()) else {
-        return Ok(None);
-    };
     let at = "payables.paymentPlan";
+    let v = match account.get("paymentPlan") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(v) if v.is_object() => v,
+        Some(_) => {
+            return Err(CliError::Upstream(format!(
+                "the portal's {at} is not a plan; the portal may have changed"
+            )))
+        }
+    };
     let count = |key: &str| v.get(key).and_then(Value::as_i64);
     let next = v.get("nextInstallment").unwrap_or(&Value::Null);
     Ok(Some(PortalPlan {
