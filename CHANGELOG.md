@@ -9,9 +9,10 @@
 - New: `plans list` (`payment-plan-list/v1`): each account's payment plan, what is
   left on it, what was missed, and the installments still to come with their
   days and amounts.
-- `payments list` also lists a plan's installments still to come, `scheduled` and
-  never settled, with two fields of their own: `plan`, and `date_source`
-  (`portal`, or `derived` where flywire worked out the day; a table says `about`
+- `payments list` also lists a plan's installments still to come, never settled:
+  `scheduled`, or `unconfirmed` once their day has passed and the portal still
+  counts them. Every row has two new fields, null for a payment: `plan`, and
+  `date_source` (`portal`, or `derived` where flywire worked out the day; a table says `about`
   before such a day).
 
 ## 0.3.0

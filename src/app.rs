@@ -302,7 +302,7 @@ fn print_plans(cli: &Cli, v: &serde_json::Value) {
         })
         .collect();
     if !installments.is_empty() {
-        println!();
+        println!("\nInstallments still to come");
         output::table(&output::table_view(&installments, readers::INSTALLMENT_COLUMNS));
     }
 }

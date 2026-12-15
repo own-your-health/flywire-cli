@@ -246,7 +246,8 @@ pub enum PaymentsCmd {
     /// Payments, newest first, with whether each settled and where it
     /// stands: settled, scheduled, pending, failed or unconfirmed
     /// (payment-list/v2). A payment plan's installments still to come are
-    /// listed as scheduled.
+    /// listed too, as scheduled, or unconfirmed once their day has passed and
+    /// the portal still counts them.
     #[command(visible_alias = "ls")]
     List(PaymentsListArgs),
 }
@@ -261,9 +262,9 @@ pub struct PaymentsListArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum PlansCmd {
-    /// Each account's payment plan: its status, what is left to pay, and the
+    /// Each account's payment plan: its status, what is left to pay, and all the
     /// installments still to come with their days and amounts
-    /// (payment-plan-list/v1).
+    /// (payment-plan-list/v1). `payments list` takes a range of days.
     #[command(visible_alias = "ls")]
     List(AccountArg),
 }

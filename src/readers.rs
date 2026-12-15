@@ -431,6 +431,8 @@ pub fn payments_list(site: &Site, account: Option<&str>, range: &RangeArgs) -> R
                 "status": p.status,
                 "settled": p.is_settled(&today),
                 "state": p.settlement(&today).as_str(),
+                "plan": null,
+                "date_source": null,
             });
             rows.push((p.date.clone(), v));
         }
@@ -973,4 +975,25 @@ pub fn export<W: Write>(
         Ok(())
     })();
     w.finish(now_rfc3339(), result.as_ref().err())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_installment_past_its_day_is_unconfirmed() {
+        let on = |date: Option<&str>| Installment {
+            date: date.map(str::to_string),
+            amount: None,
+            derived: false,
+        };
+        for (date, want) in [
+            (Some("2031-03-08"), Settlement::Unconfirmed),
+            (Some("2031-03-09"), Settlement::Scheduled),
+            (None, Settlement::Scheduled),
+        ] {
+            assert_eq!(installment_state(&on(date), "2031-03-09"), want, "{date:?}");
+        }
+    }
 }

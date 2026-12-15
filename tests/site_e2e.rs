@@ -805,21 +805,21 @@ fn payments_list_is_newest_first_settled_or_not() {
         v["items"],
         json!([
             {"account": "ACCT-0000001", "date": "2026-01-30", "amount": "45.00", "method": "Visa",
-             "status": "Scheduled", "settled": false, "state": "scheduled"},
+             "status": "Scheduled", "settled": false, "state": "scheduled", "plan": null, "date_source": null},
             {"account": "ACCT-0000001", "date": "2026-01-05", "amount": "5.00", "method": "Visa",
-             "status": "Paid", "settled": true, "state": "settled"},
+             "status": "Paid", "settled": true, "state": "settled", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2023-08-31", "amount": "70.16", "method": "Discover",
-             "status": "Paid", "settled": true, "state": "settled"},
+             "status": "Paid", "settled": true, "state": "settled", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2022-06-25", "amount": "69.64", "method": "PayPal",
-             "status": "Declined", "settled": false, "state": "failed"},
+             "status": "Declined", "settled": false, "state": "failed", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2022-06-21", "amount": "47.71", "method": "PayPal",
-             "status": "Paid", "settled": true, "state": "settled"},
+             "status": "Paid", "settled": true, "state": "settled", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2022-06-10", "amount": "153.74", "method": "Visa",
-             "status": "Failed", "settled": false, "state": "failed"},
+             "status": "Failed", "settled": false, "state": "failed", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2021-12-05", "amount": "274.16", "method": "Visa",
-             "status": "Returned", "settled": false, "state": "failed"},
+             "status": "Returned", "settled": false, "state": "failed", "plan": null, "date_source": null},
             {"account": "ACCT-0000002", "date": "2019-07-26", "amount": "62.77", "method": "money_order",
-             "status": "Paid", "settled": true, "state": "settled"},
+             "status": "Paid", "settled": true, "state": "settled", "plan": null, "date_source": null},
         ])
     );
     let ops = operations(&server);
@@ -904,7 +904,7 @@ fn installments_to_come_are_scheduled_payments_never_listed_twice() {
             (
                 i["date"].as_str().unwrap(),
                 i["state"].as_str().unwrap(),
-                i.get("plan").is_some(),
+                !i["plan"].is_null(),
             )
         })
         .collect();
