@@ -36,15 +36,20 @@ pub struct PortalAccount {
     pub bills: Vec<PortalBill>,
     /// The payment plan the account is on, if any, or why it did not read: a
     /// plan that does not read takes no other read of the account with it.
-    pub plan: Result<Option<PortalPlan>, String>,
+    pub plan: Result<Option<PortalPlan>, PlanUnreadable>,
 }
+
+/// Why a payment plan did not read, naming the field and never its value. The
+/// portal answered with it, so as an error it is always exit 5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanUnreadable(pub String);
 
 impl PortalAccount {
     /// The payment plan, if any. One that did not read is exit 5.
     pub fn plan(&self) -> Result<Option<&PortalPlan>, CliError> {
         match &self.plan {
             Ok(p) => Ok(p.as_ref()),
-            Err(why) => Err(CliError::Upstream(why.clone())),
+            Err(PlanUnreadable(why)) => Err(CliError::Upstream(why.clone())),
         }
     }
 }
@@ -537,7 +542,7 @@ pub fn payables(data: &Value) -> Result<Vec<PortalAccount>, CliError> {
             payee,
             guarantor: p.get("guarantor").and_then(|g| text(g, "externalId")),
             bills,
-            plan: plan(p).map_err(|e| e.message().to_string()),
+            plan: plan(p).map_err(|e| PlanUnreadable(e.message().to_string())),
         });
     }
     Ok(accounts)

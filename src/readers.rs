@@ -917,9 +917,16 @@ pub fn export<W: Write>(
                     }
                     None => "the payment plan came without a number and a start date",
                 },
-                Err(why) => why,
+                Err(reads::PlanUnreadable(why)) => why,
             };
-            w.skip(Skip::resource("Contract", "", "unreadable", why));
+            // It has no id of its own, so the reason says whose it is.
+            let account = m.account_id(&a.number);
+            w.skip(Skip::resource(
+                "Contract",
+                "",
+                "unreadable",
+                format!("Account/{account}: {why}"),
+            ));
         }
         // Only a settled payment is a payment made: a scheduled, pending,
         // failed or unconfirmed one is counted, never written as paid.

@@ -1018,6 +1018,11 @@ fn a_plan_that_does_not_read_is_a_skip_and_stops_no_other_read() {
             .collect();
         assert_eq!(skips.len(), 1, "{tag}");
         assert_eq!(skips[0].code, "unreadable");
+        assert!(
+            skips[0].reason.starts_with("Account/account-ACCT-0000001: "),
+            "{}",
+            skips[0].reason
+        );
         assert!(!skips[0].reason.contains("45.00"), "the value stays out of the reason");
     }
     let server = serve(plan_routes_with(|p| p["balanceRemaining"] = json!("45.00")), None);
