@@ -70,6 +70,9 @@ pub enum Command {
     /// Payments made on an account.
     #[command(subcommand)]
     Payments(PaymentsCmd),
+    /// Payment plans already set up: what is left and what is still to come.
+    #[command(subcommand)]
+    Plans(PlansCmd),
     /// Bills, payments and statements as FHIR in records-stream/v1, for
     /// `medrec import --from flywire`.
     #[command(subcommand)]
@@ -242,7 +245,8 @@ pub struct BillShowArgs {
 pub enum PaymentsCmd {
     /// Payments, newest first, with whether each settled and where it
     /// stands: settled, scheduled, pending, failed or unconfirmed
-    /// (payment-list/v2).
+    /// (payment-list/v2). A payment plan's installments still to come are
+    /// listed as scheduled.
     #[command(visible_alias = "ls")]
     List(PaymentsListArgs),
 }
@@ -253,6 +257,15 @@ pub struct PaymentsListArgs {
     pub account: AccountArg,
     #[command(flatten)]
     pub range: RangeArgs,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PlansCmd {
+    /// Each account's payment plan: its status, what is left to pay, and the
+    /// installments still to come with their days and amounts
+    /// (payment-plan-list/v1).
+    #[command(visible_alias = "ls")]
+    List(AccountArg),
 }
 
 #[derive(Subcommand, Debug)]

@@ -831,6 +831,98 @@ fn payments_list_is_newest_first_settled_or_not() {
     assert_eq!(ids(&since, "date"), ["2026-01-30"]);
 }
 
+/// Every account on a plan (`withPlans.json`).
+fn plan_routes() -> Routes {
+    let mut r = fixture_routes();
+    r.insert("POST graphql payables".into(), (200, JSON, fixture("withPlans.json")));
+    r
+}
+
+#[test]
+fn plans_list_shows_what_is_left_and_still_to_come() {
+    let server = serve(plan_routes(), None);
+    let env = env(&server, "plans");
+    let site = Site::open(&env, &adult1()).unwrap();
+    let v = readers::plans_list(&site, None).unwrap();
+    assert_eq!(v["schema"], "payment-plan-list/v1");
+    let row = |date: &str, amount: &str, source: &str| json!({"date": date, "amount": amount, "state": "scheduled", "date_source": source});
+    assert_eq!(
+        v["items"][0],
+        json!({
+            "id": "PLAN-0000001", "account": "ACCT-0000001", "bills": ["BILL-0000001"],
+            "type": "auto", "status": "good_standing", "remaining": "45.00", "start": "2031-03-09",
+            "installments_total": 4, "installments_left": 4, "missed": {"count": 0, "amount": "0.00"},
+            "installments": [
+                row("2031-03-09", "11.85", "portal"),
+                row("2031-04-09", "11.85", "derived"),
+                row("2031-05-09", "11.85", "derived"),
+                row("2031-06-09", "9.45", "portal"),
+            ],
+        })
+    );
+    let late = &v["items"][1];
+    assert_eq!(late["missed"], json!({"count": 1, "amount": "23.15"}));
+    assert_eq!(late["installments"].as_array().unwrap().len(), 8);
+    assert_eq!(late["installments"][7], row("2032-08-23", "9.31", "portal"));
+    let one = readers::plans_list(&site, Some("ACCT-0000002")).unwrap();
+    assert_eq!(ids(&one, "id"), ["PLAN-0000002"]);
+}
+
+#[test]
+fn no_plan_is_an_empty_list() {
+    let server = serve(fixture_routes(), None);
+    let env = env(&server, "no-plans");
+    let site = Site::open(&env, &adult1()).unwrap();
+    assert_eq!(readers::plans_list(&site, None).unwrap()["items"], json!([]));
+}
+
+#[test]
+fn installments_to_come_are_scheduled_payments_never_listed_twice() {
+    let mut r = plan_routes();
+    r.insert(
+        "POST graphql previousPayments PAY-0000001".into(),
+        (
+            200,
+            JSON,
+            json!({"data": {"previousPayments": [
+                payment_of("2031-03-09", 1185, json!(1), "Visa"),
+                payment_of("2031-04-09", 1185, json!(2), "Visa"),
+            ]}})
+            .to_string(),
+        ),
+    );
+    let server = serve(r, None);
+    let env = env(&server, "plan-payments");
+    let site = Site::open(&env, &adult1()).unwrap();
+    let v = readers::payments_list(&site, Some("ACCT-0000001"), &RangeArgs::default()).unwrap();
+    // March is the portal's own row; April's cancelled one does not stand for the installment.
+    let rows: Vec<_> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["date"].as_str().unwrap(),
+                i["state"].as_str().unwrap(),
+                i.get("plan").is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("2031-06-09", "scheduled", true),
+            ("2031-05-09", "scheduled", true),
+            ("2031-04-09", "scheduled", true),
+            ("2031-04-09", "failed", false),
+            ("2031-03-09", "scheduled", false),
+        ]
+    );
+    assert!(v["items"].as_array().unwrap().iter().all(|i| i["settled"] == false));
+    let until = readers::payments_list(&site, Some("ACCT-0000001"), &range(None, Some("2031-04-30"))).unwrap();
+    assert_eq!(ids(&until, "date"), ["2031-04-09", "2031-04-09", "2031-03-09"]);
+}
+
 #[test]
 fn documents_list_shows_the_statements_with_a_file() {
     let server = serve(fixture_routes(), None);

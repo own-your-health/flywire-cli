@@ -21,7 +21,8 @@ source found"}`, as the portal answers it.
 
 For the error paths, `--answer KEY=FILE` answers KEY (`<operationName>` or
 `<operationName>.<id>`) with another fixture (`signedOut.json`,
-`error.json`, `noAnswer.json`, `noGuarantor.json`) ahead of its own, and
+`error.json`, `noAnswer.json`, `noGuarantor.json`, `withPlans.json`, which
+a query without `billIds` is refused as the portal refuses it) ahead of its own, and
 `--status KEY=CODE` with that HTTP status and an empty JSON body. `GET /` answers 200, so a script can wait for the server.
 
 `scripts/dogfood.sh` (`make dogfood`) runs every command and error path this
@@ -101,6 +102,8 @@ def main():
             for name in [answers[k] for k in keys if k in answers] + [f"{k}.json" for k in keys]:
                 body = fixture(name)
                 if body is not None:
+                    if name == "withPlans.json" and "billIds" not in doc.get("query", ""):
+                        body = b'{"data":{"payables":null},"errors":[{"message":"failed to get payables"}]}'
                     return self.answer(200, body)
             self.answer(200, b'{"data":null,"errors":[{"message":"no fixture"}]}')
 

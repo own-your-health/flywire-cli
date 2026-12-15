@@ -27,6 +27,7 @@ R=$((P + 2))             # HTTP 500 on payables
 G=$((P + 3))             # payables naming no guarantor
 N=$((P + 5))             # payables answered without the list
 B=$((P + 6))             # one bill answered without the bill
+L=$((P + 4))             # each account on a payment plan
 DOWN=$((P + 8))          # nothing listens
 SERVER=(python3 -I "$HERE/fixture-server.py")
 "${SERVER[@]}" "$P" 2>"$T/server-$P.log" & S1=$!
@@ -36,17 +37,18 @@ SERVER=(python3 -I "$HERE/fixture-server.py")
 "${SERVER[@]}" "$G" --answer payables=noGuarantor.json 2>"$T/server-$G.log" & S4=$!
 "${SERVER[@]}" "$N" --answer payables=noAnswer.json 2>"$T/server-$N.log" & S6=$!
 "${SERVER[@]}" "$B" --answer getSingleBill.BILL-0000001=noAnswer.json 2>"$T/server-$B.log" & S7=$!
+"${SERVER[@]}" "$L" --answer payables=withPlans.json 2>"$T/server-$L.log" & S5=$!
 
 cleanup() {
     exec 2>/dev/null  # no job notice for the servers killed
     "$FW" auth reset --force >/dev/null
-    kill "$S1" "$S2" "$S3" "$S4" "$S6" "$S7" 2>/dev/null
+    kill "$S1" "$S2" "$S3" "$S4" "$S5" "$S6" "$S7" 2>/dev/null
     wait 2>/dev/null
     rm -rf "$T"
 }
 trap cleanup EXIT
 
-for port in "$P" "$Q" "$R" "$G" "$N" "$B"; do
+for port in "$P" "$Q" "$R" "$G" "$N" "$B" "$L"; do
     up=
     for _ in $(seq 50); do
         curl -s -o /dev/null "http://127.0.0.1:$port/" && { up=1; break; }
@@ -136,6 +138,11 @@ value "payments list: count, settled" "8 4" "len(d['items']), sum(i['settled'] f
 value "payments list: schema, states" "payment-list/v2 failed,scheduled,settled" "d['schema'], ','.join(sorted({i['state'] for i in d['items']}))" at "$P" "$FW" payments list "${S[@]}" --json
 code "payments list: table" 0 at "$P" "$FW" payments list "${S[@]}"
 value "payments list --since" "1" "len(d['items'])" at "$P" "$FW" payments list --since 2026-01-21 "${S[@]}" --json
+value "plans list: none" "payment-plan-list/v1 0" "d['schema'], len(d['items'])" at "$P" "$FW" plans list "${S[@]}" --json
+value "plans list: left, installments" "45.00/171.36 4/8" "'/'.join(i['remaining'] for i in d['items']), '/'.join(str(len(i['installments'])) for i in d['items'])" at "$L" "$FW" plans list "${S[@]}" --json
+code "plans list: table" 0 at "$L" "$FW" plans list "${S[@]}"
+value "payments list: installments" "12 True" "len([i for i in d['items'] if i.get('plan')]), all(not i['settled'] for i in d['items'] if i.get('plan'))" at "$L" "$FW" payments list "${S[@]}" --json
+value "records export: no installment is a payment" "True 4" "d['complete'], d['counts']['PaymentReconciliation']" at "$L" "$FW" records export "${S[@]}" --ndjson
 value "documents list" "document-list/v1 2" "d['schema'], len(d['items'])" at "$P" "$FW" documents list "${S[@]}" --json
 mkdir -p "$DOCS"
 value "documents download (PDF)" "True" "d['file'].endswith('.pdf')" at "$P" "$FW" documents download STMT-0000001 -o "$DOCS" "${S[@]}" --json

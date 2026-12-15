@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use crate::bill::{self, id_of, Cents, Mapper};
 use crate::cli::{DownloadArgs, BIN};
 use crate::portal::{now_rfc3339, Site};
-use crate::reads::{self, PortalAccount, PortalBill, PortalStatement, Settlement};
+use crate::reads::{self, Installment, PortalAccount, PortalBill, PortalPlan, PortalStatement, Settlement};
 
 /// `meta.source` on every resource flywire maps.
 pub const META_SOURCE: &str = "flywire:site";
@@ -368,26 +368,62 @@ fn today() -> String {
     pk_cli_core::dates::fmt_iso(pk_cli_core::dates::today_local())
 }
 
+/// Where an installment still to come stands on `today`: `scheduled`, or
+/// `unconfirmed` once its day has passed and the portal still counts it.
+fn installment_state(i: &Installment, today: &str) -> Settlement {
+    match i.date.as_deref() {
+        Some(d) if d < today => Settlement::Unconfirmed,
+        _ => Settlement::Scheduled,
+    }
+}
+
+/// Who says an installment's day: the portal, flywire's month count, or nobody.
+fn date_source(i: &Installment) -> Option<&'static str> {
+    i.date.as_ref().map(|_| if i.derived { "derived" } else { "portal" })
+}
+
 /// `payments list` (payment-list/v2): newest first, with where each stands:
 /// `settled` only when the portal's status says the money moved, `scheduled`
-/// for a date after today too, `pending`, `failed`, or `unconfirmed`.
+/// for a date after today too, `pending`, `failed`, or `unconfirmed`. A payment
+/// plan's installments still to come are rows too, with the plan's id in
+/// `plan`, unless the portal's own list holds that payment already.
 pub fn payments_list(site: &Site, account: Option<&str>, range: &RangeArgs) -> Result<Value, CliError> {
     let range = &padded(range)?;
     let book = book(site)?;
-    let mut rows = Vec::new();
-    for a in book.select(account)? {
-        for p in site.payments(a)? {
-            if in_range(p.date.as_deref(), range) {
-                rows.push(p);
-            }
-        }
-    }
-    rows.sort_by(|x, y| y.date.cmp(&x.date));
     let today = today();
-    let items = rows
-        .iter()
-        .map(|p| {
-            json!({
+    let mut rows: Vec<(Option<String>, Value)> = Vec::new();
+    for a in book.select(account)? {
+        let payments = site.payments(a)?;
+        let installments = a.plan.iter().flat_map(|plan| {
+            let listed = |i: &Installment| {
+                payments.iter().any(|p| {
+                    i.date.is_some()
+                        && p.date == i.date
+                        && p.amount == i.amount
+                        && p.settlement(&today) != Settlement::Failed
+                })
+            };
+            plan.installments()
+                .into_iter()
+                .filter(move |i| !listed(i))
+                .map(|i| (plan.id.clone(), i))
+        });
+        for (plan, i) in installments {
+            let v = json!({
+                "account": a.number,
+                "date": i.date,
+                "amount": money(i.amount),
+                "method": null,
+                "status": null,
+                "settled": false,
+                "state": installment_state(&i, &today).as_str(),
+                "plan": plan,
+                "date_source": date_source(&i),
+            });
+            rows.push((i.date, v));
+        }
+        for p in &payments {
+            let v = json!({
                 "account": p.account,
                 "date": p.date,
                 "amount": money(p.amount),
@@ -395,9 +431,13 @@ pub fn payments_list(site: &Site, account: Option<&str>, range: &RangeArgs) -> R
                 "status": p.status,
                 "settled": p.is_settled(&today),
                 "state": p.settlement(&today).as_str(),
-            })
-        })
-        .collect();
+            });
+            rows.push((p.date.clone(), v));
+        }
+    }
+    rows.retain(|(date, _)| in_range(date.as_deref(), range));
+    rows.sort_by(|x, y| y.0.cmp(&x.0));
+    let items = rows.into_iter().map(|(_, v)| v).collect();
     // v2: `settled` is true only for the settled state, and `state` is new.
     let mut v = list("payment", limited(items, range));
     v["schema"] = "payment-list/v2".into();
@@ -405,6 +445,45 @@ pub fn payments_list(site: &Site, account: Option<&str>, range: &RangeArgs) -> R
 }
 
 pub const PAYMENT_COLUMNS: &[&str] = &["date", "account", "amount", "method", "status", "settled", "state"];
+
+// ---------------------------------------------------------------- plans
+
+fn plan_row(a: &PortalAccount, p: &PortalPlan, today: &str) -> Value {
+    json!({
+        "id": p.id,
+        "account": a.number,
+        "bills": p.bills,
+        "type": p.kind,
+        "status": p.status,
+        "remaining": money(p.remaining),
+        "start": p.start,
+        "installments_total": p.total_count,
+        "installments_left": p.left_count,
+        "missed": { "count": p.missed_count, "amount": money(p.missed_amount) },
+        "installments": p.installments().iter().map(|i| json!({
+            "date": i.date,
+            "amount": money(i.amount),
+            "state": installment_state(i, today).as_str(),
+            "date_source": date_source(i),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// `plans list` (payment-plan-list/v1): each account's payment plan, what is
+/// left on it and the installments still to come, soonest first.
+pub fn plans_list(site: &Site, account: Option<&str>) -> Result<Value, CliError> {
+    let book = book(site)?;
+    let today = today();
+    let items = book
+        .select(account)?
+        .into_iter()
+        .filter_map(|a| a.plan.as_ref().map(|p| plan_row(a, p, &today)))
+        .collect();
+    Ok(list("payment-plan", items))
+}
+
+pub const PLAN_COLUMNS: &[&str] = &["account", "status", "type", "remaining", "installments_left"];
+pub const INSTALLMENT_COLUMNS: &[&str] = &["account", "date", "amount", "state", "date_source"];
 
 // ------------------------------------------------------------ documents
 

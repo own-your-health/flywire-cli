@@ -34,6 +34,122 @@ pub struct PortalAccount {
     /// names none.
     pub guarantor: Option<String>,
     pub bills: Vec<PortalBill>,
+    /// The payment plan the account is on, if any.
+    pub plan: Option<PortalPlan>,
+}
+
+/// An account's payment plan (`paymentPlan`). The portal names only the next
+/// installment and the last one; [`PortalPlan::installments`] works out the rest.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PortalPlan {
+    pub id: Option<String>,
+    /// `auto` for a plan the portal charges by itself (`planType`).
+    pub kind: Option<String>,
+    /// As the portal words it (`good_standing`).
+    pub status: Option<String>,
+    /// The portal's ids of the bills it pays.
+    pub bills: Vec<String>,
+    /// What is left to pay on it (`balanceRemaining`).
+    pub remaining: Option<Cents>,
+    pub start: Option<String>,
+    /// The next installment: its day and amount.
+    pub next: (Option<String>, Option<Cents>),
+    /// The last installment: its day and amount.
+    pub last: (Option<String>, Option<Cents>),
+    /// What each installment but the last is.
+    pub regular: Option<Cents>,
+    pub total_count: Option<i64>,
+    pub left_count: Option<i64>,
+    pub missed_count: Option<i64>,
+    pub missed_amount: Option<Cents>,
+}
+
+/// One installment still to come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installment {
+    pub date: Option<String>,
+    pub amount: Option<Cents>,
+    /// flywire worked out the day: the portal names only the next and the last.
+    pub derived: bool,
+}
+
+/// More installments than any plan has: past it the count is not read as one.
+const MAX_INSTALLMENTS: i64 = 600;
+
+impl PortalPlan {
+    /// The installments still to come, soonest first, as many as the portal
+    /// says are left. The ones between the next and the last get a monthly day
+    /// only when counting months from the next reaches the last one's, and the
+    /// regular amount only when all of them add up to what is left to pay;
+    /// otherwise `None`, never a guess.
+    pub fn installments(&self) -> Vec<Installment> {
+        let left = match self.left_count {
+            Some(n) if (1..=MAX_INSTALLMENTS).contains(&n) => n as usize,
+            _ => return Vec::new(),
+        };
+        let stated = |(date, amount): &(Option<String>, Option<Cents>)| Installment {
+            date: date.clone(),
+            amount: *amount,
+            derived: false,
+        };
+        if left == 1 {
+            let (next, last) = (stated(&self.next), stated(&self.last));
+            return vec![Installment {
+                date: next.date.or(last.date),
+                amount: next.amount.or(last.amount),
+                derived: false,
+            }];
+        }
+        let monthly = self.monthly(left);
+        let between = (left - 2) as i64;
+        let adds_up = match (self.next.1, self.regular, self.last.1, self.remaining) {
+            (Some(n), Some(r), Some(l), Some(all)) => {
+                r.0.checked_mul(between)
+                    .and_then(|m| m.checked_add(n.0))
+                    .and_then(|m| m.checked_add(l.0))
+                    == Some(all.0)
+            }
+            _ => false,
+        };
+        let mut out = vec![stated(&self.next)];
+        for i in 1..left - 1 {
+            out.push(Installment {
+                date: monthly.as_ref().map(|d| d[i].clone()),
+                amount: self.regular.filter(|_| adds_up),
+                derived: monthly.is_some(),
+            });
+        }
+        out.push(stated(&self.last));
+        out
+    }
+
+    /// `left` monthly days from the next installment's, when they end on the
+    /// last one's. The plan's first day says which day of the month it keeps
+    /// to, where a short month cut the next one's down.
+    fn monthly(&self, left: usize) -> Option<Vec<String>> {
+        let parse = |d: &Option<String>| pk_cli_core::dates::parse_iso(d.as_deref()?).ok();
+        let (next, last) = (parse(&self.next.0)?, parse(&self.last.0)?);
+        let anchors = [parse(&self.start).map(|s| s.2), Some(next.2)];
+        anchors.into_iter().flatten().find_map(|day| {
+            let days: Vec<_> = (0..left as i64).map(|i| month_after(next, i, day)).collect();
+            (days.first() == Some(&next) && days.last() == Some(&last))
+                .then(|| days.into_iter().map(pk_cli_core::dates::fmt_iso).collect())
+        })
+    }
+}
+
+/// Day `day` of the `n`th month after `from`'s, or the month's last day.
+fn month_after(from: pk_cli_core::dates::Civil, n: i64, day: u32) -> pk_cli_core::dates::Civil {
+    let months = from.0 * 12 + i64::from(from.1) - 1 + n;
+    let (y, m) = (months.div_euclid(12), (months.rem_euclid(12) + 1) as u32);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let length = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    (y, m, day.min(length))
 }
 
 /// One bill as the account's list shows it.
@@ -410,9 +526,45 @@ pub fn payables(data: &Value) -> Result<Vec<PortalAccount>, CliError> {
             payee,
             guarantor: p.get("guarantor").and_then(|g| text(g, "externalId")),
             bills,
+            plan: plan(p)?,
         });
     }
     Ok(accounts)
+}
+
+/// An account's `paymentPlan`, `None` when it is on none.
+fn plan(account: &Value) -> Result<Option<PortalPlan>, CliError> {
+    let Some(v) = account.get("paymentPlan").filter(|v| v.is_object()) else {
+        return Ok(None);
+    };
+    let at = "payables.paymentPlan";
+    let count = |key: &str| v.get(key).and_then(Value::as_i64);
+    let next = v.get("nextInstallment").unwrap_or(&Value::Null);
+    Ok(Some(PortalPlan {
+        id: text(v, "id"),
+        kind: text(v, "planType"),
+        status: text(v, "status"),
+        bills: array(v, "billIds")
+            .iter()
+            .filter_map(|b| match b {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .collect(),
+        remaining: cents(v, "balanceRemaining", at)?,
+        start: day(v, "startDate"),
+        next: (
+            day(next, "installmentDate"),
+            cents(next, "amountToPay", "payables.paymentPlan.nextInstallment")?,
+        ),
+        last: (day(v, "lastInstallmentDate"), cents(v, "lastInstallmentAmount", at)?),
+        regular: cents(v, "amountPerInstallment", at)?,
+        total_count: count("installmentsNumber"),
+        left_count: count("leftInstallmentsCount"),
+        missed_count: count("missedInstallmentsCount"),
+        missed_amount: cents(v, "missedInstallmentsAmount", at)?,
+    }))
 }
 
 /// The error for an answer that lacks what the query asked for, naming
@@ -942,5 +1094,60 @@ mod tests {
         let list = payments(&data, "ACCT-0000001").unwrap();
         let states: Vec<_> = list.iter().map(|p| p.settlement("2026-02-01")).collect();
         assert_eq!(states, [Settlement::Settled, Settlement::Failed]);
+    }
+
+    fn plan_of(next: &str, last: &str, start: &str, left: i64, remaining: i64) -> PortalPlan {
+        PortalPlan {
+            start: Some(start.into()),
+            next: (Some(next.into()), Some(Cents(1185))),
+            last: (Some(last.into()), Some(Cents(945))),
+            regular: Some(Cents(1185)),
+            remaining: Some(Cents(remaining)),
+            left_count: Some(left),
+            ..PortalPlan::default()
+        }
+    }
+
+    fn days(p: &PortalPlan) -> Vec<Option<String>> {
+        p.installments().into_iter().map(|i| i.date).collect()
+    }
+
+    #[test]
+    fn installments_keep_to_the_plan_s_day_through_short_months() {
+        let p = plan_of("2031-02-28", "2031-04-30", "2031-01-31", 3, 3315);
+        let got: Vec<_> = p
+            .installments()
+            .into_iter()
+            .map(|i| (i.date.unwrap(), i.derived))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("2031-02-28".to_string(), false),
+                ("2031-03-31".to_string(), true),
+                ("2031-04-30".to_string(), false),
+            ]
+        );
+        let p = plan_of("2031-11-09", "2032-02-09", "2031-11-09", 4, 4500);
+        assert_eq!(days(&p)[2].as_deref(), Some("2032-01-09"), "over the year's end");
+    }
+
+    #[test]
+    fn what_does_not_work_out_is_left_unsaid() {
+        // Not monthly: no day for the ones between.
+        let p = plan_of("2031-03-09", "2031-04-06", "2031-03-09", 4, 4500);
+        assert_eq!(days(&p)[1..3], [None, None]);
+        assert!(p.installments().iter().all(|i| !i.derived && i.amount.is_some()));
+        // Not the amount left: no amount for the ones between, the portal's two stay.
+        let p = plan_of("2031-03-09", "2031-06-09", "2031-03-09", 4, 4600);
+        let amounts: Vec<_> = p.installments().into_iter().map(|i| i.amount.map(|c| c.0)).collect();
+        assert_eq!(amounts, [Some(1185), None, None, Some(945)]);
+        // One left is the next one; none, or no count, is none.
+        let mut p = plan_of("2031-06-09", "2031-06-09", "2031-03-09", 1, 945);
+        assert_eq!(p.installments().len(), 1);
+        for left in [None, Some(0), Some(-1), Some(i64::MAX)] {
+            p.left_count = left;
+            assert_eq!(p.installments(), vec![], "{left:?}");
+        }
     }
 }

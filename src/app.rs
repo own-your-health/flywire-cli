@@ -152,6 +152,11 @@ pub fn run(cli: &Cli) -> Result<i32, CliError> {
             })?;
             print_list(cli, &v, readers::PAYMENT_COLUMNS, "payments");
         }
+        Command::Plans(PlansCmd::List(args)) => {
+            let profile = signed_in()?;
+            let v = read(cli, &profile, |site| readers::plans_list(site, args.account.as_deref()))?;
+            print_plans(cli, &v);
+        }
         Command::Records(RecordsCmd::Export(args)) => {
             // Its own checks first: they reach neither the vault nor the site.
             export_args(cli, args)?;
@@ -229,6 +234,7 @@ pub fn info() -> CliInfo {
             "accounts",
             "bills",
             "payments",
+            "plans",
             "records",
             "documents",
             "api",
@@ -259,6 +265,26 @@ fn print_list(cli: &Cli, v: &serde_json::Value, columns: &[&str], what: &str) {
         note(cli, &format!("no {what}"));
     } else {
         output::table(&output::table_view(&rows, columns));
+    }
+}
+
+/// `plans list`: the plans, then their installments as a table.
+fn print_plans(cli: &Cli, v: &serde_json::Value) {
+    print_list(cli, v, readers::PLAN_COLUMNS, "payment plans");
+    if cli.common.json {
+        return;
+    }
+    let installments: Vec<_> = output::rows_of(v, "items")
+        .iter()
+        .flat_map(|plan| {
+            let mut rows = output::rows_of(plan, "installments");
+            rows.iter_mut().for_each(|r| r["account"] = plan["account"].clone());
+            rows
+        })
+        .collect();
+    if !installments.is_empty() {
+        println!();
+        output::table(&output::table_view(&installments, readers::INSTALLMENT_COLUMNS));
     }
 }
 

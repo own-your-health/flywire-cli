@@ -21,6 +21,7 @@ fn commands() -> Commands {
             ("bills list", &[], Records),
             ("bills show", &["x"], Records),
             ("payments list", &[], Records),
+            ("plans list", &[], Records),
             ("records export", &["--ndjson"], Records),
             ("documents list", &[], Records),
             ("documents download", &["--all", "-o", "out"], Records),

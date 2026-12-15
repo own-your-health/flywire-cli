@@ -7,12 +7,15 @@
 /// whose `externalId` keys the patient id and is never printed.
 /// `filterClosedBills: false` asks for closed bills too; the app sends
 /// `true`. The portal answers "failed to get payables" unless the
-/// operation is named `payables` and the selection holds `paymentPlan`,
-/// which no reader uses (docs/api.md, *traps*).
+/// operation is named `payables` and the selection holds `paymentPlan`, and,
+/// for an account on a plan, unless that holds `billIds` (docs/api.md, *traps*).
 pub const PAYABLES: &str = "query payables($filterClosedBills: Boolean) { \
 payables(filterClosedBills: $filterClosedBills) { payables { id accountNumber accountId standingAmount \
 bills { id admissionDate amountDue displayName status claimNo aPendingInsurance rawVisitType } \
-payee { companyName companyDisplayName } guarantor { externalId } paymentPlan { id } } } }";
+payee { companyName companyDisplayName } guarantor { externalId } \
+paymentPlan { id planType status balanceRemaining startDate lastInstallmentDate installmentsNumber \
+leftInstallmentsCount amountPerInstallment lastInstallmentAmount missedInstallmentsCount \
+missedInstallmentsAmount nextInstallment { installmentDate amountToPay } billIds } } } }";
 
 /// One bill's totals, the plans that covered it and its charges.
 pub const SINGLE_BILL: &str = "query getSingleBill($id: ID!) { bill(id: $id) { visitNumber accountNumber \
@@ -52,7 +55,11 @@ mod tests {
         // docs/api.md, *traps*: without both, every reader fails with
         // "failed to get payables".
         assert!(PAYABLES.starts_with("query payables("));
-        assert!(PAYABLES.contains("paymentPlan {"), "the portal requires paymentPlan");
+        let plan = PAYABLES
+            .split_once("paymentPlan {")
+            .expect("the portal requires paymentPlan")
+            .1;
+        assert!(plan.contains("billIds"), "an account on a plan requires its billIds");
     }
 
     #[test]
