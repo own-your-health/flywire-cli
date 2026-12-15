@@ -150,7 +150,7 @@ pub fn run(cli: &Cli) -> Result<i32, CliError> {
             let v = read(cli, &profile, |site| {
                 readers::payments_list(site, args.account.account.as_deref(), &args.range)
             })?;
-            print_list(cli, &v, readers::PAYMENT_COLUMNS, "payments");
+            print_list(cli, &labelled(cli, v), readers::PAYMENT_COLUMNS, "payments");
         }
         Command::Plans(PlansCmd::List(args)) => {
             let profile = signed_in()?;
@@ -268,6 +268,22 @@ fn print_list(cli: &Cli, v: &serde_json::Value, columns: &[&str], what: &str) {
     }
 }
 
+/// For a terminal, a day flywire worked out reads `about 2031-04-09`: the
+/// table has no room to say who named it. `--json` keeps the day, and says so in
+/// `date_source`.
+fn labelled(cli: &Cli, mut v: serde_json::Value) -> serde_json::Value {
+    if !cli.common.json {
+        v["items"].as_array_mut().into_iter().flatten().for_each(label_derived);
+    }
+    v
+}
+
+fn label_derived(row: &mut serde_json::Value) {
+    if row["date_source"] == "derived" {
+        row["date"] = format!("about {}", row["date"].as_str().unwrap_or_default()).into();
+    }
+}
+
 /// `plans list`: the plans, then their installments as a table.
 fn print_plans(cli: &Cli, v: &serde_json::Value) {
     print_list(cli, v, readers::PLAN_COLUMNS, "payment plans");
@@ -278,7 +294,10 @@ fn print_plans(cli: &Cli, v: &serde_json::Value) {
         .iter()
         .flat_map(|plan| {
             let mut rows = output::rows_of(plan, "installments");
-            rows.iter_mut().for_each(|r| r["account"] = plan["account"].clone());
+            for r in &mut rows {
+                r["account"] = plan["account"].clone();
+                label_derived(r);
+            }
             rows
         })
         .collect();

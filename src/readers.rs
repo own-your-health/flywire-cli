@@ -483,7 +483,7 @@ pub fn plans_list(site: &Site, account: Option<&str>) -> Result<Value, CliError>
 }
 
 pub const PLAN_COLUMNS: &[&str] = &["account", "status", "type", "remaining", "installments_left"];
-pub const INSTALLMENT_COLUMNS: &[&str] = &["account", "date", "amount", "state", "date_source"];
+pub const INSTALLMENT_COLUMNS: &[&str] = &["account", "date", "amount", "state"];
 
 // ------------------------------------------------------------ documents
 

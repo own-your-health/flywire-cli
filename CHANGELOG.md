@@ -11,7 +11,8 @@
   days and amounts.
 - `payments list` also lists a plan's installments still to come, `scheduled` and
   never settled, with two fields of their own: `plan`, and `date_source`
-  (`portal`, or `derived` where flywire worked out the day).
+  (`portal`, or `derived` where flywire worked out the day; a table says `about`
+  before such a day).
 
 ## 0.3.0
 

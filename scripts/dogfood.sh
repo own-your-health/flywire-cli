@@ -142,6 +142,10 @@ value "plans list: none" "payment-plan-list/v1 0" "d['schema'], len(d['items'])"
 value "plans list: left, installments" "45.00/171.36 4/8" "'/'.join(i['remaining'] for i in d['items']), '/'.join(str(len(i['installments'])) for i in d['items'])" at "$L" "$FW" plans list "${S[@]}" --json
 code "plans list: table" 0 at "$L" "$FW" plans list "${S[@]}"
 value "payments list: installments" "12 True" "len([i for i in d['items'] if i.get('plan')]), all(not i['settled'] for i in d['items'] if i.get('plan'))" at "$L" "$FW" payments list "${S[@]}" --json
+at "$L" "$FW" payments list "${S[@]}" >"$T/out" 2>/dev/null
+check "payments list: worked-out days say so" "8" "$(grep -c 'about 203' "$T/out")"
+at "$L" "$FW" plans list "${S[@]}" >"$T/out" 2>/dev/null
+check "plans list: worked-out days say so" "8" "$(grep -c 'about 203' "$T/out")"
 value "records export: no installment is a payment" "True 4" "d['complete'], d['counts']['PaymentReconciliation']" at "$L" "$FW" records export "${S[@]}" --ndjson
 value "documents list" "document-list/v1 2" "d['schema'], len(d['items'])" at "$P" "$FW" documents list "${S[@]}" --json
 mkdir -p "$DOCS"
