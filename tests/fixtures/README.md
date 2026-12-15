@@ -16,7 +16,9 @@ answer to one id (`id`, `statementId` or the first of `payableIds` in the
 variables). `signedOut.json`, `error.json`, `noAnswer.json` (the list or
 the bill `null`, with no error) and `noGuarantor.json` (`payables` with
 `guarantor.externalId` null) are the error answers the tests and `make
-dogfood` put in place of a fixture.
+dogfood` put in place of a fixture. `withPlans.json` is `payables` with each
+account on a payment plan; the plans were written by an agent given only the
+fields' contract and no real answer.
 
 Where the JavaScript does not say what a value looks like (a bill's
 `status`, `imageFormat`), the fixtures use a plausible value; `docs/api.md`

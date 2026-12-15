@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed: on an account with a payment plan, `accounts`, `bills`, `payments`,
+  `documents` and `records export` all ended with exit 5 ("failed to get
+  payables"). The portal answers such an account only when the query asks for the
+  plan's bill ids.
+- New: `plans list` (`payment-plan-list/v1`): each account's payment plan, what is
+  left on it, what was missed, and the installments still to come with their
+  days and amounts.
+- `payments list` also lists a plan's installments still to come, never settled:
+  `scheduled`, or `unconfirmed` once their day has passed and the portal still
+  counts them. Every row has two new fields, null for a payment: `plan`, and
+  `date_source` (`portal`, or `derived` where flywire worked out the day; a table says `about`
+  before such a day).
+
 ## 0.3.0
 
 - **Breaking: a command that nobody watches no longer waits for ever for the

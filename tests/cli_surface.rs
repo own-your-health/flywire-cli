@@ -104,6 +104,8 @@ fn every_command_renders_help() {
         vec!["bills", "show", "--help"],
         vec!["payments", "--help"],
         vec!["payments", "list", "--help"],
+        vec!["plans", "--help"],
+        vec!["plans", "list", "--help"],
         vec!["records", "--help"],
         vec!["records", "export", "--help"],
         vec!["documents", "--help"],
@@ -136,7 +138,15 @@ fn info_declares_the_profile_and_login_profiles() {
     let caps = v["capabilities"].as_array().unwrap();
     assert!(caps.iter().any(|c| c == "login-profiles"), "{caps:?}");
     assert!(!caps.iter().any(|c| c == "records-files"), "no files source: {caps:?}");
-    for c in ["patients", "accounts", "bills", "payments", "records", "documents"] {
+    for c in [
+        "patients",
+        "accounts",
+        "bills",
+        "payments",
+        "plans",
+        "records",
+        "documents",
+    ] {
         assert!(caps.iter().any(|x| x == c), "{c}: {caps:?}");
     }
     assert_eq!(v["profiles"], serde_json::json!(["health-records/v1", "documents/v1"]));

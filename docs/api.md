@@ -102,7 +102,8 @@ The documents are the app's own, trimmed to these fields
 | `accounts list` | `payables(filterClosedBills: false)` | `id`, `accountNumber` (else `accountId`), `standingAmount`, `payee`, and each bill's `amountDue` and `aPendingInsurance` |
 | `bills list [--open] [--since] [--until] [--account]` | `payables(filterClosedBills: false)` | each bill's `id`, `displayName`, `admissionDate`, `amountDue`, `aPendingInsurance`, `status`, `claimNo`, `rawVisitType` |
 | `bills show <ID>` | `payables`, then `bill(id)` (`getSingleBill`) | the bill's row, then `visitNumber`, `aTotalBilled`, `insuranceAmount`, `aTotalInsuranceAdjustments`, `aPatientPayments`, `aTotalPatientAdjustments`, `aPendingInsurance`, `aInsuranceResp`, `planCoverages { payer priority insuranceName insurancePlan }`, `charges { amount date description cptCode { code translation } revenueCode { code translation } }` |
-| `payments list` | `payables`, then `previousPayments(payableIds: [<id>])` per account | `amount`, `date`, `status`, `paymentMethod { paymentType paymentSubType description }` |
+| `payments list` | `payables`, then `previousPayments(payableIds: [<id>])` per account | `amount`, `date`, `status`, `paymentMethod { paymentType paymentSubType description }`; and the installments still to come, as `plans list` |
+| `plans list` | `payables(filterClosedBills: false)` | `paymentPlan`: `id`, `planType`, `status`, `balanceRemaining`, `startDate`, `lastInstallmentDate`, `installmentsNumber`, `leftInstallmentsCount`, `amountPerInstallment`, `lastInstallmentAmount`, `missedInstallmentsCount`, `missedInstallmentsAmount`, `nextInstallment { installmentDate amountToPay }`, `billIds` |
 | `documents list` | `payables`, then `pastStatementsInfo(payableIds: [<id>], accountNumber)` per account | `id`, `createdAt`, `balanceSnapshot`, `statementUniqueId`, `paperUploadedAt` |
 | `documents download <ID>\|--all -o <DIR>` | as `documents list`, then `pastStatementsContent(id)` per statement | `imageFormat`, `preview` |
 | `records export --ndjson` | all of the above: `payables`, `getSingleBill` per bill, then payments, statements and each statement's file | as above |
@@ -239,8 +240,20 @@ Whoever runs it decides whether that is a use the terms allow.
 - `payables` is answered `"failed to get payables"` (a GraphQL error, no
   data) unless the operation is named `payables` and the selection holds
   `paymentPlan`; the same fields under another operation name, or without
-  `paymentPlan`, fail. `paymentPlan { id }` is enough, and no reader uses
-  it. `payableStandingAmount` has neither condition.
+  `paymentPlan`, fail. For an account on a plan, `paymentPlan` must also
+  hold `billIds`: `{ id }`, alone or with any other field, fails the same
+  way, and takes every reader with it. `payableStandingAmount` has none of
+  these conditions.
+- A plan's installments are in neither `previousPayments` nor the account's
+  `scheduledPayments`, which is empty while a plan is running. They are only in
+  `paymentPlan`, which names the next one and the last one and counts the rest.
+  flywire lists as many as `leftInstallmentsCount` says. The ones between get a
+  monthly day only when counting months from the next ends on the last one's day,
+  and the regular amount only when all of them add up to `balanceRemaining`;
+  otherwise the field is null.
+- An account's `standingAmount` and a bill's `amountDue` stay the whole amount
+  owed while a plan runs. The plan's own `standingAmount` is what is due on the
+  plan now, 0 in good standing, and flywire does not read it.
 - A guest sign-in may be answered `guarantor: { externalId: null }`, so the
   patient id falls back to the account number.
 
