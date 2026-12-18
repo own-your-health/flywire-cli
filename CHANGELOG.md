@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- `records export` writes each payment plan as a FHIR `Contract` (medical-common
+  DESIGN.md §1.10): its number, status, bills, what is left and missed, and the
+  next and the last installment, as the portal states them. Days flywire works
+  out stay in `plans list` and `payments list`. A plan is no payment and
+  changes no Invoice.
+- A plan that does not read is a skip (`Contract`, `unreadable`) in the export,
+  and exit 5 from `plans list` and `payments list` only. In 0.3.1 it ended
+  every read of the sign-in.
+- medical-common v0.6.22.
+
 ## 0.3.1
 
 - Fixed: on an account with a payment plan, `accounts`, `bills`, `payments`,

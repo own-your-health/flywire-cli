@@ -22,6 +22,7 @@ use base64::Engine as _;
 use pk_cli_core::private_file::{self, Replace};
 use pk_cli_core::{CliError, RangeArgs};
 use pk_cli_documents::{Document, DownloadBatch, SavedDocument, SkippedDocument};
+use pk_med_records::bill::plan;
 use pk_med_records::dto::{kind, method, relationship};
 use pk_med_records::stream::skip;
 use pk_med_records::{Finished, Header, Organization, PatientContext, RawResource, RecordsWriter, Skip, Source};
@@ -394,7 +395,7 @@ pub fn payments_list(site: &Site, account: Option<&str>, range: &RangeArgs) -> R
     let mut rows: Vec<(Option<String>, Value)> = Vec::new();
     for a in book.select(account)? {
         let payments = site.payments(a)?;
-        let installments = a.plan.iter().flat_map(|plan| {
+        let installments = a.plan()?.into_iter().flat_map(|plan| {
             let listed = |i: &Installment| {
                 payments.iter().any(|p| {
                     i.date.is_some()
@@ -476,11 +477,10 @@ fn plan_row(a: &PortalAccount, p: &PortalPlan, today: &str) -> Value {
 pub fn plans_list(site: &Site, account: Option<&str>) -> Result<Value, CliError> {
     let book = book(site)?;
     let today = today();
-    let items = book
-        .select(account)?
-        .into_iter()
-        .filter_map(|a| a.plan.as_ref().map(|p| plan_row(a, p, &today)))
-        .collect();
+    let mut items = Vec::new();
+    for a in book.select(account)? {
+        items.extend(a.plan()?.map(|p| plan_row(a, p, &today)));
+    }
     Ok(list("payment-plan", items))
 }
 
@@ -667,6 +667,75 @@ fn meta(last_updated: &str) -> Value {
     })
 }
 
+/// An account's payment plan as the Contract `records export` writes
+/// (medical-common DESIGN.md §1.10): what the portal states and no more, so none
+/// of the installments between the next and the last, and no day or amount
+/// flywire worked out. `None` without an id: no plan number and no first day.
+pub fn plan_contract(m: &Mapper, a: &PortalAccount, p: &PortalPlan, last_updated: &str) -> Option<Value> {
+    let stated = |d: &Option<String>| d.as_deref().and_then(plan::Day::new);
+    let count = |n: Option<i64>| n.and_then(|n| u32::try_from(n).ok());
+    let amount = |c: Option<Cents>| c.map(Cents::number);
+    let account = m.account_id(&a.number);
+    let number = p.id.clone().map(|n| (m.system("payment-plan"), n));
+    let id = match (&number, stated(&p.start)) {
+        (Some((system, n)), _) => plan::PlanId::from_number(system, n),
+        (None, Some(start)) => plan::PlanId::from_facts(&m.patient_id, &account, &start, count(p.total_count), None),
+        (None, None) => return None,
+    };
+    let mut out = plan::Plan::new(id, format!("Patient/{}", m.patient_id));
+    out.number = number;
+    // The app's other words (closed, pending, offboarding) name no one state.
+    out.status = match p.status.as_deref() {
+        Some("good_standing" | "delinquent" | "frozen") => Some(plan::PlanStatus::Executed),
+        _ => None,
+    };
+    out.site_status = p.status.clone();
+    out.provider = Some(format!("Organization/{}", m.organization_id));
+    out.bills = p
+        .bills
+        .iter()
+        .map(|b| format!("Invoice/{}", m.bill_id(&a.number, b)))
+        .collect();
+    if out.bills.is_empty() {
+        out.bills = vec![format!("Account/{account}")];
+    }
+    out.first_date = stated(&p.start);
+    out.last_date = stated(&p.last.0);
+    out.automatic = p.kind.as_deref() == Some("auto");
+    out.remaining = amount(p.remaining);
+    out.regular = amount(p.regular);
+    out.count = count(p.total_count);
+    out.left = count(p.left_count);
+    out.missed_count = count(p.missed_count);
+    out.missed_amount = amount(p.missed_amount);
+    let item = |roles: Vec<plan::Role>, date: &Option<String>, cents: Option<Cents>| {
+        let mut i = plan::Installment::default();
+        i.roles = roles;
+        i.state = Some(plan::InstallmentState::Scheduled);
+        i.date = stated(date);
+        i.amount = amount(cents);
+        i
+    };
+    let (next, last) = (&p.next, &p.last);
+    let said = |(d, c): &(Option<String>, Option<Cents>)| d.is_some() || c.is_some();
+    out.installments = match p.left_count {
+        Some(n) if n <= 0 => Vec::new(),
+        Some(1) if said(next) || said(last) => vec![item(
+            vec![plan::Role::Next, plan::Role::Last],
+            &next.0.clone().or_else(|| last.0.clone()),
+            next.1.or(last.1),
+        )],
+        _ => [(plan::Role::Next, next), (plan::Role::Last, last)]
+            .into_iter()
+            .filter(|(_, i)| said(i))
+            .map(|(role, i)| item(vec![role], &i.0, i.1))
+            .collect(),
+    };
+    let mut v = out.contract();
+    v["meta"] = meta(last_updated);
+    Some(v)
+}
+
 /// The stream header for a sign-in.
 pub fn header(book: &Book, origin: &str, since: Option<&str>) -> Header {
     let mut h = Header::new(
@@ -685,7 +754,12 @@ pub fn header(book: &Book, origin: &str, since: Option<&str>) -> Header {
     h.method = Some(method::PORTAL.into());
     if let Some(s) = since {
         h.since = Some(s.into());
-        h.since_unbounded = vec!["Organization".into(), "Patient".into(), "Account".into()];
+        h.since_unbounded = vec![
+            "Organization".into(),
+            "Patient".into(),
+            "Account".into(),
+            "Contract".into(),
+        ];
     }
     h
 }
@@ -832,6 +906,27 @@ pub fn export<W: Write>(
                 let v = invoice(&book, &model, d.visit_number.as_deref(), b.claim.as_deref(), &now);
                 w.resource(&RawResource::from_value(&v)?)?;
             }
+        }
+        for a in &book.accounts {
+            let why = match &a.plan {
+                Ok(None) => continue,
+                Ok(Some(p)) => match plan_contract(m, a, p, &now) {
+                    Some(v) => {
+                        w.resource(&RawResource::from_value(&v)?)?;
+                        continue;
+                    }
+                    None => "the payment plan came without a number and a start date",
+                },
+                Err(reads::PlanUnreadable(why)) => why,
+            };
+            // It has no id of its own, so the reason says whose it is.
+            let account = m.account_id(&a.number);
+            w.skip(Skip::resource(
+                "Contract",
+                "",
+                "unreadable",
+                format!("Account/{account}: {why}"),
+            ));
         }
         // Only a settled payment is a payment made: a scheduled, pending,
         // failed or unconfirmed one is counted, never written as paid.

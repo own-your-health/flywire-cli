@@ -146,7 +146,7 @@ at "$L" "$FW" payments list "${S[@]}" >"$T/out" 2>/dev/null
 check "payments list: worked-out days say so" "8" "$(grep -c 'about 203' "$T/out")"
 at "$L" "$FW" plans list "${S[@]}" >"$T/out" 2>/dev/null
 check "plans list: worked-out days say so" "8" "$(grep -c 'about 203' "$T/out")"
-value "records export: no installment is a payment" "True 4" "d['complete'], d['counts']['PaymentReconciliation']" at "$L" "$FW" records export "${S[@]}" --ndjson
+value "records export: plans, no installment a payment" "True 2 4" "d['complete'], d['counts']['Contract'], d['counts']['PaymentReconciliation']" at "$L" "$FW" records export "${S[@]}" --ndjson
 value "documents list" "document-list/v1 2" "d['schema'], len(d['items'])" at "$P" "$FW" documents list "${S[@]}" --json
 mkdir -p "$DOCS"
 value "documents download (PDF)" "True" "d['file'].endswith('.pdf')" at "$P" "$FW" documents download STMT-0000001 -o "$DOCS" "${S[@]}" --json
